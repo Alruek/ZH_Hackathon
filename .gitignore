@@ -1,0 +1,44 @@
+# Local credentials and platform identities
+**/.env
+**/.env.*
+!**/.env.example
+**/.openai/
+**/.agents/
+**/.box-agent/
+**/.hallmark/
+**/.wb-bridge/
+**/.publish-state/
+**/*publish-state*
+**/*publish-recovery*
+**/credentials.json
+**/service-account.json
+**/*.pem
+**/*.key
+**/id_rsa*
+**/id_ed25519*
+
+# Dependencies, helper state, generated output and local QA
+**/node_modules/
+**/.build/
+**/_tmp/
+**/qa-artifacts/
+**/coverage/
+**/.cache/
+**/__pycache__/
+**/*.pyc
+**/*.log
+**/*.zip
+**/*.tar
+**/*.tar.gz
+**/*.tgz
+services/analysis-api/dist/
+apps/zhijian-map/dist/server/
+
+# Local captures and browser state (source fixtures remain trackable)
+**/live-map.json
+**/*browser-data*/
+**/chrome-profile*/
+**/playwright-report/
+**/test-results/
+.DS_Store
+Thumbs.db

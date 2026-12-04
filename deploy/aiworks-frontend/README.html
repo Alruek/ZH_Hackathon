@@ -1,0 +1,13 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>静态前端部署说明</title></head><body><pre>知见地图 — 知乎 AI Works 静态前端
+
+根 index.html 引用 public/ 的页面、Three.js、CSS 与官方活动素材；无安装或构建依赖。
+没有 Node 运行服务、密钥或浏览器鉴权令牌。
+
+默认后端为 https://api.invalid，未配置时不会发送分析或健康请求，界面明确显示分析不可用。
+部署时修改 public/deployment-config.js 的 apiBaseUrl 为自己的 HTTPS API origin，并同步修改 index.html 中 CSP 的 connect-src。
+后端应提供 GET /api/health、POST /api/analyze，并允许实际前端 origin 的 CORS 与 OPTIONS。
+浏览器不发送 cookie 或 Authorization。分析 AbortSignal 保留，取消请求仍有效。
+
+发布到知乎前请按当前官方 helper 从源码重新检查与打包；本仓库不包含 helper 日志、部署身份或既有发布包。
+当前使用 CSP，官方 helper 的可选埋点桥可能跳过，这不代表核心功能失败。
+</pre></body></html>

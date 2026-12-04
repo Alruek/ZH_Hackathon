@@ -1,0 +1,16 @@
+node_modules/
+.hallmark/
+*.tar.gz
+*.tgz
+qa-artifacts/
+
+preview-check.mjs
+
+.build/
+dist/server/
+.env
+.env.*
+!.env.example
+*.local.json
+
+dist/.openai/

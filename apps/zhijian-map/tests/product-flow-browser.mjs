@@ -98,6 +98,8 @@ async function clickButton(target, label, scope = 'body') {
 async function authMode(target, label) { await target.click('#auth-tabs [data-auth-mode="' + (label === '注册' ? 'register' : 'login') + '"]'); }
 async function auth(target, mode, username, secret = password) {
   await target.goto(origin + '/login', {waitUntil: 'networkidle0'});
+  await target.click('#poster-enter');
+  await target.waitForSelector('#entry-dialog[open]', {visible: true});
   await authMode(target, mode);
   await fill(target, '#auth-username', username);
   if (mode === '注册' && await target.$('#auth-display-name')) await fill(target, '#auth-display-name', '离线验收用户');
@@ -142,6 +144,57 @@ async function physicsSnapshot(target = page) {
 try {
   await preparePage(page);
   await page.setViewport({width: 1440, height: 1000});
+  await step('poster has real physics; dragging does not accidentally open login', async () => {
+    await page.goto(origin + '/login', {waitUntil: 'networkidle0'});
+    await page.waitForFunction(() => window.__posterPhysics?.ready && window.__posterPhysics.snapshot().active);
+    assert.equal(await page.$eval('#entry-dialog', dialog => dialog.open), false);
+    assert.equal(await page.evaluate(() => window.__posterPhysics.bodyCount), 6);
+    const object = await page.$('#poster-stage [data-physics-id="0"]');
+    const before = await object.boundingBox();
+    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(before.x + before.width / 2 + 70, before.y + before.height / 2 + 45, {steps: 12});
+    await wait(130); await page.mouse.up();
+    const after = await object.boundingBox();
+    assert.ok(Math.hypot(after.x - before.x, after.y - before.y) > 8);
+    assert.equal(await page.$eval('#entry-dialog', dialog => dialog.open), false);
+    await page.screenshot({path: path.join(output, 'entrance-poster-1440.png'), fullPage: true});
+    await page.click('#poster-enter');
+    await page.waitForSelector('#entry-dialog[open]', {visible: true});
+    assert.equal(await page.evaluate(() => window.__posterPhysics.snapshot().active), false);
+    assert.equal(await page.$eval('#entry-experience', element => element.textContent.includes('先体验')), true);
+    for (let i=0; i<18; i++) { await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.querySelector('#entry-dialog').contains(document.activeElement)), true); }
+    await page.screenshot({path: path.join(output, 'entrance-dialog-1440.png'), fullPage: true});
+    await page.keyboard.press('Escape'); await wait(80);
+    assert.equal(await page.$eval('#entry-dialog', dialog => dialog.open), false);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'poster-enter');
+    assert.equal(await page.evaluate(() => window.__posterPhysics.snapshot().active), true);
+    const headline = await page.$eval('#poster-title', element => {const r=element.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};});
+    await page.mouse.click(headline.x, headline.y);
+    await page.waitForSelector('#entry-dialog[open]', {visible: true});
+    await page.click('#entry-experience');
+    await page.waitForFunction(() => location.pathname === '/explore' && !document.querySelector('#entry-dialog').open);
+    assert.equal((await api(page, '/api/maps')).status, 401);
+    assert.equal(calls.length, 0);
+    assert.match(await page.$eval('#data-label', element => element.textContent), /示例|演示/);
+  });
+  await step('phone poster and modal work with reduced motion', async () => {
+    const phone = await browser.newPage(); await preparePage(phone);
+    await phone.setViewport({width:390,height:844});
+    await phone.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+    await phone.goto(origin+'/login',{waitUntil:'networkidle0'});
+    await phone.waitForFunction(()=>window.__posterPhysics?.ready);
+    assert.equal(await phone.evaluate(()=>window.__posterPhysics.paused),true);
+    await noOverflow(phone,390,'phone poster');
+    await phone.screenshot({path:path.join(output,'entrance-poster-390.png'),fullPage:true});
+    await phone.click('#poster-enter');
+    await phone.waitForSelector('#entry-dialog[open]',{visible:true});
+    await phone.click('[data-auth-mode="register"]');
+    await noOverflow(phone,390,'phone login modal');
+    assert.ok(await phone.$eval('#entry-dialog', element=>element.clientHeight<=innerHeight && element.scrollHeight>=element.clientHeight));
+    await phone.screenshot({path:path.join(output,'entrance-dialog-390.png'),fullPage:true});
+    await phone.keyboard.press('Escape');await phone.close();
+  });
   await step('unauthenticated API rejects access before invoking analysis', async () => {
     assert.equal((await fetch(origin + '/api/maps')).status, 401);
     assert.equal((await fetch(origin + '/api/analyze', {method: 'POST', headers: {'Content-Type': 'application/json', Origin: origin}, body: JSON.stringify({query: question})})).status, 401);

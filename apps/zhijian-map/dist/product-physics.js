@@ -1,5 +1,5 @@
 /** Real rigid-body simulation. Every paper also remains an ordinary keyboard button. */
-export function createKnowledgeDesk(container, {onChoose} = {}) {
+export function createKnowledgeDesk(container, {onChoose, statusElement, pauseElement, snapshotKey = '__knowledgePhysics', poster = false} = {}) {
   const Matter = window.Matter;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const papers = [
@@ -12,8 +12,8 @@ export function createKnowledgeDesk(container, {onChoose} = {}) {
   ];
   let active = false, paused = reduced.matches, frame = 0, last = 0, disposed = false, drag = null, width = 0, height = 0;
   let engine, bodies = [], elements = [], pointerConstraint;
-  const status = document.querySelector('#physics-status');
-  const pauseButton = document.querySelector('#physics-pause');
+  const status = statusElement || document.querySelector('#physics-status');
+  const pauseButton = pauseElement || document.querySelector('#physics-pause');
   function updateControl() {
     if (pauseButton) {
       pauseButton.setAttribute('aria-pressed', String(paused));
@@ -26,13 +26,13 @@ export function createKnowledgeDesk(container, {onChoose} = {}) {
     return Object.freeze({ready: !!engine, paused, active, bodyCount: bodies.length,
       positions: Object.freeze(bodies.map((body, index) => Object.freeze({id: index, x: body.position.x, y: body.position.y, angle: body.angle}))) });
   }
-  Object.defineProperty(window, '__knowledgePhysics', {configurable: true, value: Object.freeze({get ready() {return !!engine;}, get paused() {return paused;}, get bodyCount() {return bodies.length;}, snapshot})});
+  Object.defineProperty(window, snapshotKey, {configurable: true, value: Object.freeze({get ready() {return !!engine;}, get paused() {return paused;}, get bodyCount() {return bodies.length;}, snapshot})});
   function paperButton(paper, index) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `physics-piece physics-${paper.kind} tone-${paper.tone}`;
     button.dataset.physicsId = index;
-    button.setAttribute('aria-label', '把问题放入输入框：' + paper.question);
+    button.setAttribute('aria-label', (poster ? '选择登录或体验：' : '把问题放入输入框：') + paper.question);
     const tag = document.createElement('span');
     tag.className = 'piece-tag';
     tag.textContent = paper.tag;
@@ -89,7 +89,7 @@ export function createKnowledgeDesk(container, {onChoose} = {}) {
     if (pauseButton) pauseButton.disabled = true;
     return {setActive() {}, resize() {}, togglePause() {}, nudge() {}, snapshot};
   }
-  engine = Matter.Engine.create({enableSleeping: true, gravity: {x: 0, y: .68}});
+  engine = Matter.Engine.create({enableSleeping: !poster, gravity: {x: 0, y: poster ? 0 : .68}});
   function paint() {
     bodies.forEach((body, index) => {
       elements[index].style.transform = `translate3d(${body.position.x}px,${body.position.y}px,0) translate(-50%,-50%) rotate(${body.angle}rad)`;
@@ -100,6 +100,14 @@ export function createKnowledgeDesk(container, {onChoose} = {}) {
     if (!active || paused || document.hidden || disposed) return;
     const elapsed = last ? Math.min(33.33, now - last) : 16.67;
     last = now;
+    if (poster) bodies.forEach((body, index) => {
+      if (drag?.index === index) return;
+      const target = body.plugin.posterAnchor;
+      Matter.Body.applyForce(body, body.position, {
+        x: (target.x + Math.sin(now / 2300 + index) * 12 - body.position.x) * body.mass * .0000025,
+        y: (target.y + Math.cos(now / 2700 + index) * 16 - body.position.y) * body.mass * .0000025
+      });
+    });
     Matter.Engine.update(engine, Math.min(16.67, elapsed));
     paint();
     if (drag || bodies.some(body => !body.isSleeping)) frame = requestAnimationFrame(tick);
@@ -117,8 +125,8 @@ export function createKnowledgeDesk(container, {onChoose} = {}) {
     pointerConstraint = null; drag = null;
     Matter.Composite.clear(engine.world, false);
     Matter.Engine.clear(engine);
-    const scale = width < 430 ? .76 : width < 540 ? .9 : 1;
-    const layout = [[.22,.26,-.14], [.7,.24,.13], [.51,.52,.1], [.23,.65,-.12], [.75,.72,.12], [.75,.48,-.19]];
+    const scale = poster ? (width < 540 ? .61 : 1.06) : width < 430 ? .76 : width < 540 ? .9 : 1;
+    const layout = poster ? (width < 540 ? [[.18,.13,-.12],[.86,.34,.12],[.8,.61,-.12],[.13,.65,.1],[.65,.84,.08],[.60,.12,-.1]] : [[.14,.22,-.18],[.84,.2,.13],[.87,.56,-.15],[.12,.67,.1],[.65,.78,.12],[.52,.12,-.1]]) : [[.22,.26,-.14], [.7,.24,.13], [.51,.52,.1], [.23,.65,-.12], [.75,.72,.12], [.75,.48,-.19]];
     bodies = papers.map((paper, index) => {
       const circle = paper.kind === 'circle';
       const w = (circle ? 128 : paper.kind === 'mini' ? 100 : 174) * scale;
@@ -127,7 +135,9 @@ export function createKnowledgeDesk(container, {onChoose} = {}) {
       elements[index].style.height = `${h}px`;
       const [x, y, angle] = layout[index];
       const options = {angle, restitution: .38, friction: .42, frictionAir: .025, density: .0012, chamfer: circle ? undefined : {radius: 3}, sleepThreshold: 75};
-      return circle ? Matter.Bodies.circle(width * x, height * y, w / 2, options) : Matter.Bodies.rectangle(width * x, height * y, w, h, options);
+      const body = circle ? Matter.Bodies.circle(width * x, height * y, w / 2, options) : Matter.Bodies.rectangle(width * x, height * y, w, h, options);
+      body.plugin.posterAnchor = {x: width * x, y: height * y};
+      return body;
     });
     const wallOptions = {isStatic: true, restitution: .4, friction: .5};
     Matter.Composite.add(engine.world, [...bodies,

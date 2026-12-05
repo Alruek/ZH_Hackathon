@@ -8,8 +8,18 @@ const node = (tag, className, text) => {
   return element;
 };
 export const productState = {user: null, csrfToken: '', currentRecord: null, page: 'loading', stats: {total: 0, saved: 0}};
-let bridge, physics, authMode = 'login', libraryScope = 'all', nextCursor = null, listBusy = false, routeVersion = 0;
+let bridge, physics, posterPhysics, authMode = 'login', libraryScope = 'all', nextCursor = null, listBusy = false, routeVersion = 0;
 let records = [], listController;
+let entryOpener;
+
+function openEntry(opener = $('#poster-enter')) {
+  const dialog = $('#entry-dialog');
+  if (productState.page !== 'login' || dialog.open) return;
+  entryOpener = opener instanceof HTMLElement && opener.matches('button,a') ? opener : $('#poster-enter');
+  posterPhysics?.setActive(false);
+  dialog.showModal();
+  requestAnimationFrame(() => $('#entry-login').focus());
+}
 
 export async function productRequest(path, {method = 'GET', body, signal} = {}) {
   const headers = {Accept: 'application/json'};
@@ -43,6 +53,7 @@ export async function productRequest(path, {method = 'GET', body, signal} = {}) 
     if (response.status === 401 && !path.includes('/auth/login') && !path.includes('/auth/register')) {
       clearSession();
       routeTo('/login', {replace: true});
+      openEntry();
       if ($('#auth-feedback')) $('#auth-feedback').textContent = '登录已失效，请重新登录后继续。';
     }
     if (response.status === 403) error.message += ' 请刷新页面后重试。';
@@ -92,6 +103,8 @@ function showPage(page) {
     else link.removeAttribute('aria-current');
   }
   physics?.setActive(page === 'home');
+  if (page !== 'login' && $('#entry-dialog').open) $('#entry-dialog').close();
+  posterPhysics?.setActive(page === 'login' && !$('#entry-dialog').open);
   document.dispatchEvent(new CustomEvent('product:route', {detail: {page}}));
   if (page === 'home') requestAnimationFrame(() => physics?.resize());
   if (page === 'explore') requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
@@ -350,6 +363,42 @@ export async function initProduct(callbacks) {
     $('#home-question').focus();
     $('#home-form-feedback').textContent = '问题已放入输入框，你可以补充自己的处境。';
   }});
+  posterPhysics = createKnowledgeDesk($('#poster-stage'), {
+    poster: true, snapshotKey: '__posterPhysics',
+    statusElement: $('#poster-physics-status'), pauseElement: $('#poster-pause'),
+    onChoose: () => openEntry()
+  });
+  $('#poster-enter').onclick = event => openEntry(event.currentTarget);
+  $('#poster-nudge').onclick = () => posterPhysics?.nudge();
+  $('#poster-pause').onclick = () => posterPhysics?.togglePause();
+  let posterPointer;
+  $('#login-poster').addEventListener('pointerdown', event => {posterPointer = {x: event.clientX, y: event.clientY};});
+  $('#login-poster').addEventListener('click', event => {
+    if (event.target.closest('button,a,input,select,textarea')) return;
+    if (posterPointer && Math.hypot(event.clientX - posterPointer.x, event.clientY - posterPointer.y) > 7) return;
+    openEntry();
+  });
+  $('#entry-close').onclick = () => $('#entry-dialog').close();
+  $('#entry-login').onclick = () => $('#auth-username').focus();
+  $('#entry-dialog').addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    const controls = [...event.currentTarget.querySelectorAll('a[href],button,input,select,textarea,[tabindex]')]
+      .filter(element => !element.disabled && element.tabIndex >= 0 && element.getClientRects().length);
+    const first = controls[0], last = controls.at(-1);
+    if (!first) return;
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  });
+  $('#entry-dialog').addEventListener('close', () => {
+    $('#auth-password').value = '';
+    posterPhysics?.setActive(productState.page === 'login');
+    if (productState.page === 'login') requestAnimationFrame(() => (entryOpener?.isConnected ? entryOpener : $('#poster-enter')).focus());
+  });
+  $('#entry-dialog').addEventListener('click', event => {
+    if (event.target !== event.currentTarget) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) event.currentTarget.close();
+  });
   document.addEventListener('click', event => {
     if (event.defaultPrevented) return;
     const link = event.target.closest('a[data-route]');

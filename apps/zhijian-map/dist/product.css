@@ -235,3 +235,5 @@ body:not([data-page=explore])>.fox-assistant{display:none}
 .map-node .node-condition{color:#62685e}
 .scene-actions .icon-button{background:#f4f4ef;color:#202821;border-color:#c8cebe}
 .arena-caption>span{color:#bdc8b3}
+/* Keep the final phrase together instead of leaving one Chinese character alone. */
+.login-story h1 em{display:inline-block;white-space:nowrap}

@@ -6,6 +6,7 @@ import path from 'node:path';
 import {createApplication} from '../lib/application.mjs';
 import {createProductServer} from '../server.mjs';
 import {snapshotDatabase} from '../scripts/database.mjs';
+import {checkHealth} from '../scripts/healthcheck.mjs';
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/map.json', import.meta.url), 'utf8')).map;
 const origin = 'http://127.0.0.1:4173';
@@ -159,6 +160,16 @@ test('HTTPS configuration sets host-only Secure cookies and rejects unsafe origi
   const r = await app.fetch(new Request('https://knowledge.example/api/auth/register', {method: 'POST', headers: {Origin: 'https://knowledge.example', 'Content-Type': 'application/json'}, body: JSON.stringify({username: 'secureuser', password})}));
   assert.equal(r.status, 201); assert.match(r.headers.get('set-cookie'), /^__Host-zhijian_session=.*; Secure$/);
   assert.throws(() => createProductServer({host: '0.0.0.0', dbPath: ':memory:', analysisService: mockService()}), /APP_ORIGIN/);
+});
+
+test('container health check preserves the configured host without weakening host validation', async t => {
+  const instance = createProductServer({analysisService: mockService(), dbPath: ':memory:', origin: 'https://knowledge.example', port: 0});
+  await new Promise(resolve => instance.server.listen(0, '127.0.0.1', resolve));
+  t.after(() => instance.close());
+  const port = instance.server.address().port;
+  assert.equal(await checkHealth({port, origin: 'https://knowledge.example'}), true);
+  assert.equal(await checkHealth({port, origin: 'https://another.example'}), false);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/healthz`)).status, 403);
 });
 
 test('real HTTP adapter serves SPA routes and does not abort a completed request body', async t => {

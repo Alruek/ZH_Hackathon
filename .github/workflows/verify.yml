@@ -38,7 +38,7 @@ jobs:
           docker run -d --name zhijian-verify -e APP_ORIGIN=https://knowledge.example zhijian:verify
           trap 'docker rm -f zhijian-verify' EXIT
           for i in $(seq 1 20); do
-            if docker exec zhijian-verify node -e "fetch('http://127.0.0.1:4173/healthz',{headers:{Host:'knowledge.example'}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then exit 0; fi
+            if docker exec zhijian-verify node scripts/healthcheck.mjs; then exit 0; fi
             sleep 1
           done
           docker logs zhijian-verify

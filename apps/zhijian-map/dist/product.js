@@ -1,5 +1,6 @@
 import {createKnowledgeDesk} from './product-physics.js';
 import {initAccount} from './account.js';
+import {createRippleSurface} from './ripples.js';
 
 const $ = selector => document.querySelector(selector);
 const node = (tag, className, text) => {
@@ -12,6 +13,14 @@ export const productState = {user: null, csrfToken: '', currentRecord: null, pag
 let bridge, physics, posterPhysics, authMode = 'login', libraryScope = 'all', nextCursor = null, listBusy = false, routeVersion = 0;
 let records = [], listController, libraryQuery = '', searchTimer;
 let entryOpener;
+let posterRipples, homeRipples;
+
+function syncRippleMotion() {
+  posterRipples?.setPaused(!!posterPhysics?.snapshot().paused);
+  homeRipples?.setPaused(!!physics?.snapshot().paused);
+  posterRipples?.setActive(productState.page === 'login' && !$('#entry-dialog').open);
+  homeRipples?.setActive(productState.page === 'home');
+}
 
 function openEntry(opener = $('#poster-enter')) {
   const dialog = $('#entry-dialog');
@@ -19,6 +28,7 @@ function openEntry(opener = $('#poster-enter')) {
   entryOpener = opener instanceof HTMLElement && opener.matches('button,a') ? opener : $('#poster-enter');
   posterPhysics?.setActive(false);
   dialog.showModal();
+  syncRippleMotion();
   requestAnimationFrame(() => $('#entry-login').focus());
 }
 
@@ -107,6 +117,7 @@ function showPage(page) {
   physics?.setActive(page === 'home');
   if (page !== 'login' && $('#entry-dialog').open) $('#entry-dialog').close();
   posterPhysics?.setActive(page === 'login' && !$('#entry-dialog').open);
+  syncRippleMotion();
   document.dispatchEvent(new CustomEvent('product:route', {detail: {page}}));
   if (page === 'home') requestAnimationFrame(() => physics?.resize());
   if (page === 'explore') requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
@@ -378,9 +389,12 @@ export async function initProduct(callbacks) {
     statusElement: $('#poster-physics-status'), pauseElement: $('#poster-pause'),
     onChoose: () => openEntry()
   });
+  posterRipples = createRippleSurface($('#login-poster'), {debugKey: '__posterRipples'});
+  homeRipples = createRippleSurface($('#home-page'), {debugKey: '__homeRipples'});
+  matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', syncRippleMotion);
   $('#poster-enter').onclick = event => openEntry(event.currentTarget);
-  $('#poster-nudge').onclick = () => posterPhysics?.nudge();
-  $('#poster-pause').onclick = () => posterPhysics?.togglePause();
+  $('#poster-nudge').onclick = () => { posterPhysics?.nudge(); syncRippleMotion(); posterRipples?.pulse(); };
+  $('#poster-pause').onclick = () => { posterPhysics?.togglePause(); syncRippleMotion(); };
   let posterPointer;
   $('#login-poster').addEventListener('pointerdown', event => {posterPointer = {x: event.clientX, y: event.clientY};});
   $('#login-poster').addEventListener('click', event => {
@@ -402,6 +416,7 @@ export async function initProduct(callbacks) {
   $('#entry-dialog').addEventListener('close', () => {
     $('#auth-password').value = '';
     posterPhysics?.setActive(productState.page === 'login');
+    syncRippleMotion();
     if (productState.page === 'login') requestAnimationFrame(() => (entryOpener?.isConnected ? entryOpener : $('#poster-enter')).focus());
   });
   $('#entry-dialog').addEventListener('click', event => {
@@ -457,8 +472,8 @@ export async function initProduct(callbacks) {
     $('#home-question').value = button.dataset.questionPrompt;
     $('#home-question').focus();
   });
-  $('#physics-pause').onclick = () => physics?.togglePause();
-  $('#physics-nudge').onclick = () => physics?.nudge();
+  $('#physics-pause').onclick = () => { physics?.togglePause(); syncRippleMotion(); };
+  $('#physics-nudge').onclick = () => { physics?.nudge(); syncRippleMotion(); homeRipples?.pulse(); };
   document.querySelectorAll('[data-library-scope]').forEach(button => button.onclick = () => {
     const saved = button.dataset.libraryScope === 'saved';
     const params = new URLSearchParams(); if (saved) params.set('saved', '1'); if (libraryQuery) params.set('q', libraryQuery);

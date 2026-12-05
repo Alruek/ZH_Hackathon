@@ -142,6 +142,25 @@ async function physicsSnapshot(target = page) {
     return {ready: state.ready, paused: state.paused, bodyCount: state.bodyCount, snapshot, bodies};
   });
 }
+async function rippleSample(target = page, surface = 'poster') {
+  return target.evaluate(surface => {
+    const state = window[surface === 'poster' ? '__posterRipples' : '__homeRipples'].snapshot();
+    const canvas = document.querySelector((surface === 'poster' ? '#login-poster' : '#home-page') + ' .ripple-background');
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let hash = 2166136261;
+    for (let i = 0; i < pixels.length; i += 4) {
+      for (let channel = 0; channel < 4; channel++) hash = Math.imul(hash ^ pixels[i + channel], 16777619);
+    }
+    return {...state, hash: hash >>> 0, decorative: canvas.getAttribute('aria-hidden'), pointerEvents: getComputedStyle(canvas).pointerEvents};
+  }, surface);
+}
+async function touchTrail(target, points) {
+  const session = await target.createCDPSession();
+  await session.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [points[0]]});
+  for (const point of points.slice(1)) await session.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [point]});
+  await session.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  await session.detach();
+}
 
 try {
   await preparePage(page);
@@ -183,11 +202,19 @@ try {
   });
   await step('phone poster and modal work with reduced motion', async () => {
     const phone = await browser.newPage(); await preparePage(phone);
-    await phone.setViewport({width:390,height:844});
+    await phone.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
     await phone.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
     await phone.goto(origin+'/login',{waitUntil:'networkidle0'});
     await phone.waitForFunction(()=>window.__posterPhysics?.ready);
     assert.equal(await phone.evaluate(()=>window.__posterPhysics.paused),true);
+    await phone.waitForFunction(()=>window.__posterRipples?.snapshot().ready);
+    const quiet = await rippleSample(phone);
+    assert.equal(quiet.reducedMotion, true); assert.equal(quiet.running, false);
+    await touchTrail(phone, [{x:200,y:350}, {x:210,y:380}, {x:220,y:410}]);
+    await wait(120);
+    const quietAfter = await rippleSample(phone);
+    assert.equal(quietAfter.frames, quiet.frames);
+    assert.equal(quietAfter.hash, quiet.hash, 'Reduced motion must keep the water surface still.');
     await noOverflow(phone,390,'phone poster');
     await phone.screenshot({path:path.join(output,'entrance-poster-390.png'),fullPage:true});
     await phone.click('#poster-enter');
@@ -196,7 +223,47 @@ try {
     await noOverflow(phone,390,'phone login modal');
     assert.ok(await phone.$eval('#entry-dialog', element=>element.clientHeight<=innerHeight && element.scrollHeight>=element.clientHeight));
     await phone.screenshot({path:path.join(output,'entrance-dialog-390.png'),fullPage:true});
-    await phone.keyboard.press('Escape');await phone.close();
+    await phone.keyboard.press('Escape');
+    await phone.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
+    await phone.click('#poster-pause');
+    await phone.waitForFunction(()=>!window.__posterRipples.snapshot().paused);
+    const touchBefore = await rippleSample(phone);
+    await touchTrail(phone, [{x:200,y:350}, {x:210,y:380}, {x:220,y:410}]);
+    await phone.waitForFunction(count=>window.__posterRipples.snapshot().disturbances>count,{},touchBefore.disturbances);
+    assert.notEqual((await rippleSample(phone)).hash,touchBefore.hash,'A touch gesture must disturb the canvas.');
+    await noOverflow(phone,390,'phone touch ripples');
+    await phone.close();
+  });
+  await step('poster water responds to the pointer and respects pause, modal and navigation', async () => {
+    await page.goto(origin+'/login',{waitUntil:'networkidle0'});
+    await page.waitForFunction(()=>window.__posterRipples?.snapshot().active);
+    const before=await rippleSample();
+    assert.equal(before.decorative,'true');assert.equal(before.pointerEvents,'none');
+    const bounds=await page.$eval('#login-poster',element=>{const r=element.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};});
+    await page.mouse.move(bounds.x+bounds.width*.4,bounds.y+bounds.height*.45);
+    await page.mouse.move(bounds.x+bounds.width*.52,bounds.y+bounds.height*.55,{steps:12});
+    await page.waitForFunction(({frames,disturbances})=>{const s=window.__posterRipples.snapshot();return s.frames>frames&&s.disturbances>disturbances;},{},{frames:before.frames,disturbances:before.disturbances});
+    assert.notEqual((await rippleSample()).hash,before.hash,'Pointer motion must visibly disturb the canvas.');
+    await page.screenshot({path:path.join(output,'ripples-poster-1440.png'),fullPage:true});
+    await page.click('#poster-pause');
+    await page.waitForFunction(()=>{const s=window.__posterRipples.snapshot();return s.paused&&!s.running;});
+    const frozen=await rippleSample();
+    await page.mouse.move(bounds.x+bounds.width*.3,bounds.y+bounds.height*.3,{steps:4});
+    await wait(140);
+    const after=await rippleSample();
+    assert.equal(after.frames,frozen.frames);assert.equal(after.hash,frozen.hash);assert.equal(after.disturbances,frozen.disturbances);
+    await page.click('#poster-pause');
+    await page.waitForFunction(frames=>window.__posterRipples.snapshot().frames>frames,{},frozen.frames);
+    await page.click('#poster-enter');
+    await page.waitForSelector('#entry-dialog[open]',{visible:true});
+    assert.equal((await rippleSample()).active,false);assert.equal((await rippleSample()).running,false);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>window.__posterRipples.snapshot().active);
+    await page.click('#poster-enter');await page.click('#entry-experience');
+    await page.waitForFunction(()=>location.pathname==='/explore');
+    const offscreen=await rippleSample();
+    assert.equal(offscreen.active,false);assert.equal(offscreen.running,false);
+    await wait(120);assert.equal((await rippleSample()).frames,offscreen.frames);
   });
   await step('unauthenticated API rejects access before invoking analysis', async () => {
     assert.equal((await fetch(origin + '/api/maps')).status, 401);
@@ -238,6 +305,27 @@ try {
     await noOverflow(page, 1440, 'desktop home');
     await page.screenshot({path: path.join(output, 'product-flow-home-1440.png'), fullPage: true});
   });
+  await step('home water keeps forms usable and shares the physical motion controls', async () => {
+    await page.waitForFunction(()=>window.__homeRipples?.snapshot().active);
+    await fill(page,'#home-question','水波不会挡住输入。');
+    assert.equal(await page.$eval('#home-question',element=>element.value),'水波不会挡住输入。');
+    const before=await rippleSample(page,'home');
+    const bounds=await page.$eval('#home-page',element=>{const r=element.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width};});
+    await page.mouse.move(bounds.x+bounds.width*.45,Math.max(180,bounds.y+270));
+    await page.mouse.move(bounds.x+bounds.width*.55,Math.max(220,bounds.y+350),{steps:10});
+    await page.waitForFunction(count=>window.__homeRipples.snapshot().disturbances>count,{},before.disturbances);
+    assert.notEqual((await rippleSample(page,'home')).hash,before.hash);
+    await page.click('#physics-pause');
+    await page.waitForFunction(()=>{const s=window.__homeRipples.snapshot();return s.paused&&!s.running;});
+    const frozen=await rippleSample(page,'home');await wait(140);
+    assert.equal((await rippleSample(page,'home')).frames,frozen.frames);
+    assert.equal((await rippleSample(page,'home')).hash,frozen.hash);
+    await page.click('#physics-nudge');
+    await page.waitForFunction(({frames,disturbances})=>{const s=window.__homeRipples.snapshot();return !s.paused&&s.frames>frames&&s.disturbances>disturbances;},{},{frames:frozen.frames,disturbances:frozen.disturbances});
+    await page.evaluate(()=>scrollTo(0,0));
+    await page.screenshot({path:path.join(output,'ripples-home-1440.png'),fullPage:true});
+    await fill(page,'#home-question','');
+  });
   await step('physical objects support pointer drag and keyboard entry', async () => {
     const selector = '#physics-stage [data-physics-id], #physics-stage [data-body-id], #physics-stage .knowledge-object, #physics-stage .physics-object';
     const object = await page.$(selector); assert.ok(object, 'Physical objects need an observable interactive element.');
@@ -259,6 +347,8 @@ try {
     await fill(page, '#home-context', context);
     await page.$eval('#home-search-form', form => form.requestSubmit());
     await page.waitForFunction(() => location.pathname === '/explore');
+    assert.equal((await rippleSample(page,'home')).active,false);
+    assert.equal((await rippleSample(page,'home')).running,false);
     await page.waitForFunction(() => document.querySelectorAll('.map-node').length === 4);
     assert.deepEqual(calls.at(-1), {query: question, context});
     const list = records(await api(page, '/api/maps'));
@@ -337,6 +427,7 @@ try {
     await reduced.goto(origin + '/home', {waitUntil: 'networkidle0'}); await atHome(reduced);
     assert.equal(await reduced.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), true);
     assert.equal((await physicsSnapshot(reduced)).paused, true);
+    const water=await rippleSample(reduced,'home');assert.equal(water.reducedMotion,true);assert.equal(water.running,false);
     await reduced.close();
   });
   await step('archive delete removes the account record', async () => {

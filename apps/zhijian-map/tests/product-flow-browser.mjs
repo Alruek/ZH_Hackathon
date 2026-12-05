@@ -278,12 +278,14 @@ try {
     await page.click('#save');
     assert.equal((await mutation).status(), 200);
     await page.goto(origin + '/library', {waitUntil: 'networkidle0'});
-    await page.waitForSelector('#library-list');
+    await page.waitForSelector('#library-list .library-record', {visible: true});
     assert.match(await page.$eval('#library-list', element => element.textContent), new RegExp(question));
     await page.reload({waitUntil: 'networkidle0'});
     const record = records(await api(page, '/api/maps')).find(entry => entry.id === recordId);
     assert.equal(record.saved, true);
     await clickButton(page, '我的收藏');
+    // A client-side route starts a new list request after the click.
+    await page.waitForSelector('#library-list .library-record', {visible: true});
     assert.match(await page.$eval('#library-list', element => element.textContent), new RegExp(question));
   });
   await step('logout rejects access and a new login restores the archive', async () => {
@@ -310,6 +312,7 @@ try {
     assert.deepEqual(records(await api(second, '/api/maps')), []);
     assert.ok([403, 404].includes((await api(second, '/api/maps/' + recordId)).status));
     await second.goto(origin + '/library', {waitUntil: 'networkidle0'});
+    await second.waitForSelector('#library-list .library-empty h2', {visible: true});
     assert.ok(!(await second.$eval('#library-list', element => element.textContent)).includes(question));
     await isolated.close();
   });
@@ -332,10 +335,11 @@ try {
   });
   await step('archive delete removes the account record', async () => {
     await page.goto(origin + '/library', {waitUntil: 'networkidle0'});
+    await page.waitForSelector('#library-list .library-record', {visible: true});
     await clickButton(page, '删除', '#library-list');
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.getBoundingClientRect().width && button.textContent.includes('确认删除')));
     await clickButton(page, '确认删除');
-    await page.waitForFunction(query => !document.querySelector('#library-list').textContent.includes(query), {}, question);
+    await page.waitForSelector('#library-list .library-empty h2', {visible: true});
     assert.ok(!records(await api(page, '/api/maps')).some(entry => entry.id === recordId));
   });
   await step('profile, password, export and account deletion work through the real API', async () => {

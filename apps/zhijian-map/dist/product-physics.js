@@ -2,7 +2,11 @@
 export function createKnowledgeDesk(container, {onChoose, statusElement, pauseElement, snapshotKey = '__knowledgePhysics', poster = false} = {}) {
   const Matter = window.Matter;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const papers = [
+  const papers = poster ? [
+    {kind: 'paper', tone: 'white', tag: '从条件出发', title: '前提', question: '怎样找到一条建议成立的前提？'},
+    {kind: 'circle', tone: 'red', tag: '', title: '?', question: '同一个问题，为什么有不同的答案？'},
+    {kind: 'paper', tone: 'white', tag: '回到出处', title: '依据', question: '怎样判断一个观点是否有依据？'}
+  ] : [
     {kind: 'paper', tone: 'cream', tag: '换一个前提', title: '先就业，还是先考研？', question: '先就业，还是先考研？'},
     {kind: 'circle', tone: 'red', tag: '别急着下结论', title: 'WHY?', question: '年轻人应该去大城市工作吗？'},
     {kind: 'paper', tone: 'blue', tag: '回到出处', title: '经验能代表\n所有人吗？', question: '别人的成功经验，怎样判断是否适合自己？'},
@@ -20,7 +24,7 @@ export function createKnowledgeDesk(container, {onChoose, statusElement, pauseEl
       pauseButton.textContent = paused ? '恢复动效' : '暂停动效';
       pauseButton.setAttribute('aria-label', paused ? '恢复物理动效' : '暂停物理动效');
     }
-    if (status) status.textContent = reduced.matches && paused ? '已减少动效 · 也可用键盘点选问题' : paused ? '已暂停 · 问题卡仍可点选' : '真实物理碰撞 · 拖动或点选一张卡';
+    if (status) status.textContent = poster ? (paused ? '动效已暂停' : '轻触或拖动，开始探索') : reduced.matches && paused ? '已减少动效 · 也可用键盘点选问题' : paused ? '已暂停 · 问题卡仍可点选' : '真实物理碰撞 · 拖动或点选一张卡';
   }
   function snapshot() {
     return Object.freeze({ready: !!engine, paused, active, bodyCount: bodies.length,
@@ -104,8 +108,8 @@ export function createKnowledgeDesk(container, {onChoose, statusElement, pauseEl
       if (drag?.index === index) return;
       const target = body.plugin.posterAnchor;
       Matter.Body.applyForce(body, body.position, {
-        x: (target.x + Math.sin(now / 2300 + index) * 12 - body.position.x) * body.mass * .0000025,
-        y: (target.y + Math.cos(now / 2700 + index) * 16 - body.position.y) * body.mass * .0000025
+        x: (target.x + Math.sin(now / 4200 + index) * 6 - body.position.x) * body.mass * .0000014,
+        y: (target.y + Math.cos(now / 4700 + index) * 8 - body.position.y) * body.mass * .0000014
       });
     });
     Matter.Engine.update(engine, Math.min(16.67, elapsed));
@@ -125,16 +129,16 @@ export function createKnowledgeDesk(container, {onChoose, statusElement, pauseEl
     pointerConstraint = null; drag = null;
     Matter.Composite.clear(engine.world, false);
     Matter.Engine.clear(engine);
-    const scale = poster ? (width < 540 ? .61 : 1.06) : width < 430 ? .76 : width < 540 ? .9 : 1;
-    const layout = poster ? (width < 540 ? [[.18,.13,-.12],[.86,.34,.12],[.8,.61,-.12],[.13,.65,.1],[.65,.84,.08],[.60,.12,-.1]] : [[.14,.22,-.18],[.84,.2,.13],[.87,.56,-.15],[.12,.67,.1],[.65,.78,.12],[.52,.12,-.1]]) : [[.22,.26,-.14], [.7,.24,.13], [.51,.52,.1], [.23,.65,-.12], [.75,.72,.12], [.75,.48,-.19]];
+    const scale = poster ? (width < 540 ? .72 : 1) : width < 430 ? .76 : width < 540 ? .9 : 1;
+    const layout = poster ? (width < 540 ? [[.20,.47,-.12],[.82,.64,.1],[.79,.43,.12]] : [[.60,.27,-.12],[.85,.57,.1],[.63,.77,-.09]]) : [[.22,.26,-.14], [.7,.24,.13], [.51,.52,.1], [.23,.65,-.12], [.75,.72,.12], [.75,.48,-.19]];
     bodies = papers.map((paper, index) => {
       const circle = paper.kind === 'circle';
-      const w = (circle ? 128 : paper.kind === 'mini' ? 100 : 174) * scale;
-      const h = (circle ? 128 : paper.kind === 'mini' ? 100 : 124) * scale;
+      const w = (poster ? (circle ? 78 : 136) : circle ? 128 : paper.kind === 'mini' ? 100 : 174) * scale;
+      const h = (poster ? (circle ? 78 : 96) : circle ? 128 : paper.kind === 'mini' ? 100 : 124) * scale;
       elements[index].style.width = `${w}px`;
       elements[index].style.height = `${h}px`;
       const [x, y, angle] = layout[index];
-      const options = {angle, restitution: .38, friction: .42, frictionAir: .025, density: .0012, chamfer: circle ? undefined : {radius: 3}, sleepThreshold: 75};
+      const options = {angle, restitution: .38, friction: .42, frictionAir: poster ? .045 : .025, density: .0012, chamfer: circle ? undefined : {radius: 3}, sleepThreshold: 75};
       const body = circle ? Matter.Bodies.circle(width * x, height * y, w / 2, options) : Matter.Bodies.rectangle(width * x, height * y, w, h, options);
       body.plugin.posterAnchor = {x: width * x, y: height * y};
       return body;

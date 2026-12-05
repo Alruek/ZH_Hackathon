@@ -48,7 +48,7 @@ const product = createProductServer({analysisService, dbPath: path.join(temporar
 product.server.listen(0, '127.0.0.1');
 await once(product.server, 'listening');
 const origin = 'http://127.0.0.1:' + product.server.address().port;
-const browser = await puppeteer.launch({executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true});
+const browser = await puppeteer.launch({executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: process.env.CI ? ['--no-sandbox', '--disable-setuid-sandbox'] : []});
 const page = await browser.newPage();
 page.setDefaultTimeout(12000);
 const runtimeErrors = [], results = [], blockedBrowserRequests = [];
@@ -84,6 +84,7 @@ async function fill(target, selector, value) {
   await target.waitForSelector(selector, {visible: true});
   await target.click(selector);
   await target.keyboard.down('Control'); await target.keyboard.press('KeyA'); await target.keyboard.up('Control');
+  await target.keyboard.press('Backspace');
   await target.keyboard.type(value);
 }
 
@@ -292,6 +293,16 @@ try {
     const list = records(await api(page, '/api/maps'));
     assert.ok(list.some(entry => entry.id === recordId));
   });
+  await step('archive search preserves ownership and can be cleared', async () => {
+    await page.goto(origin+'/library',{waitUntil:'networkidle0'});
+    await fill(page,'#library-search','不会匹配任何资料');
+    await page.waitForFunction(()=>document.querySelector('#library-list').textContent.includes('没有找到相符'));
+    await fill(page,'#library-search','毕业后');
+    await page.waitForFunction(query=>document.querySelector('#library-list').textContent.includes(query),{},question);
+    await fill(page,'#library-search','');
+    await page.waitForFunction(()=>!new URL(location.href).searchParams.has('q'));
+    await page.waitForFunction(()=>document.querySelector('#library-list').textContent.includes('毕业后'));
+  });
   await step('another user cannot list or read the first user archive', async () => {
     const isolated = await browser.createBrowserContext(); const second = await isolated.newPage();
     await preparePage(second);
@@ -326,6 +337,32 @@ try {
     await clickButton(page, '确认删除');
     await page.waitForFunction(query => !document.querySelector('#library-list').textContent.includes(query), {}, question);
     assert.ok(!records(await api(page, '/api/maps')).some(entry => entry.id === recordId));
+  });
+  await step('profile, password, export and account deletion work through the real API', async () => {
+    await page.setViewport({width:1440,height:1000});
+    await page.click('#account-settings');await page.waitForSelector('#account-dialog[open]',{visible:true});
+    await fill(page,'#profile-name','知识探索者');
+    await page.$eval('#profile-form',form=>form.requestSubmit());
+    await page.waitForFunction(()=>document.querySelector('#profile-feedback').textContent.includes('已保存'));
+    assert.equal(await page.$eval('#account-name',e=>e.textContent),'知识探索者');
+    const cdp=await page.createCDPSession();await cdp.send('Browser.setDownloadBehavior',{behavior:'deny'});
+    const exportResponse=page.waitForResponse(r=>r.url().endsWith('/api/account/export'));
+    await page.click('#account-export');assert.equal((await exportResponse).status(),200);
+    await page.waitForFunction(()=>document.querySelector('#account-data-feedback').textContent.includes('已导出'));
+    const newPassword='updated-private-password-2026';
+    await fill(page,'#account-current-password',password);await fill(page,'#account-new-password',newPassword);
+    await page.$eval('#password-form',form=>form.requestSubmit());
+    await page.waitForFunction(()=>document.querySelector('#password-feedback').textContent.includes('已更新'));
+    await page.setViewport({width:390,height:844});await noOverflow(page,390,'account settings');
+    assert.ok(await page.$eval('#account-dialog',e=>e.clientHeight<=innerHeight));
+    await page.screenshot({path:path.join(output,'account-settings-390.png'),fullPage:true});
+    await page.keyboard.press('Escape');await logout();await auth(page,'登录',usernameA,newPassword);await atHome();
+    await page.click('#account-settings');await page.$eval('#account-delete-section',e=>{e.open=true;});
+    await fill(page,'#account-delete-password',newPassword);await page.click('#account-delete-confirm');
+    await page.$eval('#account-delete-form',form=>form.requestSubmit());
+    await page.waitForFunction(()=>location.pathname==='/login'&&!document.querySelector('#account-dialog').open);
+    assert.equal((await api(page,'/api/maps')).status,401);
+    assert.equal((await api(page,'/api/auth/me')).body.user,null);
   });
   await step('no application runtime errors or real upstream calls', async () => {
     assert.deepEqual(runtimeErrors, []);

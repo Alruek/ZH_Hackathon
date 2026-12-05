@@ -1,0 +1,45 @@
+name: Verify project
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/zhijian-map
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/zhijian-map/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:browser
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - name: Build and smoke-test the container
+        run: |
+          APP_DOMAIN=knowledge.example ZHIHU_ACCESS_SECRET=ci-placeholder docker compose config --quiet
+          docker run --rm -e APP_DOMAIN=knowledge.example -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+          docker build -t zhijian:verify .
+          docker run -d --name zhijian-verify -e APP_ORIGIN=https://knowledge.example zhijian:verify
+          trap 'docker rm -f zhijian-verify' EXIT
+          for i in $(seq 1 20); do
+            if docker exec zhijian-verify node -e "fetch('http://127.0.0.1:4173/healthz',{headers:{Host:'knowledge.example'}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then exit 0; fi
+            sleep 1
+          done
+          docker logs zhijian-verify
+          exit 1

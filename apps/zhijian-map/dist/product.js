@@ -1,4 +1,5 @@
 import {createKnowledgeDesk} from './product-physics.js';
+import {initAccount} from './account.js';
 
 const $ = selector => document.querySelector(selector);
 const node = (tag, className, text) => {
@@ -9,7 +10,7 @@ const node = (tag, className, text) => {
 };
 export const productState = {user: null, csrfToken: '', currentRecord: null, page: 'loading', stats: {total: 0, saved: 0}};
 let bridge, physics, posterPhysics, authMode = 'login', libraryScope = 'all', nextCursor = null, listBusy = false, routeVersion = 0;
-let records = [], listController;
+let records = [], listController, libraryQuery = '', searchTimer;
 let entryOpener;
 
 function openEntry(opener = $('#poster-enter')) {
@@ -90,6 +91,7 @@ function updateAccount() {
   $('#home-greeting').textContent = user ? `${user.displayName || user.username}，今天想弄清什么？` : '今天，想弄清什么？';
 }
 function showPage(page) {
+  if (page !== 'library') clearTimeout(searchTimer);
   productState.page = page;
   for (const element of document.querySelectorAll('[data-product-page]')) element.hidden = element.dataset.productPage !== page;
   document.body.dataset.page = page;
@@ -133,6 +135,8 @@ async function resolveRoute() {
   if (page === 'home') loadRecent();
   if (page === 'library') {
     libraryScope = url.searchParams.get('saved') === '1' ? 'saved' : 'all';
+    libraryQuery = url.searchParams.get('q') || '';
+    $('#library-search').value = libraryQuery;
     for (const b of document.querySelectorAll('[data-library-scope]')) b.setAttribute('aria-pressed', String(b.dataset.libraryScope === libraryScope));
     loadLibrary();
   }
@@ -188,9 +192,9 @@ async function submitAuth(event) {
   const username = $('#auth-username').value.trim();
   const displayName = $('#auth-display-name').value.trim();
   const password = $('#auth-password').value;
-  if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username)) return formError('用户名需为 3–32 位字母、数字、点、横线或下划线。', $('#auth-username'));
-  if (authMode === 'register' && (!displayName || displayName.length > 40)) return formError('请填写 1–40 字的称呼。', $('#auth-display-name'));
-  if (password.length < 12 || password.length > 128) return formError('密码需为 12–128 个字符。空格会按原样保留。', $('#auth-password'));
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$/.test(username)) return formError('用户名需以字母或数字开头，共 3–32 位。', $('#auth-username'));
+  if (authMode === 'register' && (!displayName || Array.from(displayName).length > 40)) return formError('请填写 1–40 字的称呼。', $('#auth-display-name'));
+  if (Array.from(password).length < 12 || Array.from(password).length > 128) return formError('密码需为 12–128 个字符。空格会按原样保留。', $('#auth-password'));
   const button = $('#auth-submit');
   form.dataset.busy = 'true';
   form.setAttribute('aria-busy', 'true');
@@ -328,16 +332,18 @@ async function loadLibrary({append = false} = {}) {
   $('#library-feedback').textContent = '';
   try {
     const params = new URLSearchParams({scope: libraryScope, limit: '12'});
+    if (libraryQuery) params.set('q', libraryQuery);
     if (append && nextCursor) params.set('cursor', nextCursor);
     const result = await productRequest('/api/maps?' + params, {signal: controller.signal});
     if (controller !== listController || productState.user?.id !== userId) return;
     records = append ? [...records, ...(result.items || [])] : (result.items || []);
     nextCursor = result.nextCursor || null;
     stats(result);
+    if (libraryQuery) $('#library-total').textContent = `找到 ${result.matches ?? result.items.length} 份档案`;
     box.replaceChildren();
     if (!records.length) {
       const empty = node('div', 'library-empty');
-      empty.append(node('span', 'empty-symbol', '∅'), node('h2', '', libraryScope === 'saved' ? '把值得回看的观点，留在这里。' : '你的第一份档案，从一个问题开始。'), node('p', '', libraryScope === 'saved' ? '在地图里点击“收藏”，就能在这里再次找到它。' : '分析完成后，地图与依据会自动保存到你的账号。'));
+      empty.append(node('span', 'empty-symbol', '∅'), node('h2', '', libraryQuery ? '没有找到相符的档案。' : libraryScope === 'saved' ? '把值得回看的观点，留在这里。' : '你的第一份档案，从一个问题开始。'), node('p', '', libraryQuery ? '试试问题中的其他关键词，或清空搜索继续浏览。' : libraryScope === 'saved' ? '在地图里点击“收藏”，就能在这里再次找到它。' : '分析完成后，地图与依据会自动保存到你的账号。'));
       const action = node('button', 'primary', '写下一个问题');
       action.onclick = () => routeTo('/home');
       empty.append(action);
@@ -358,6 +364,10 @@ async function loadLibrary({append = false} = {}) {
 }
 export async function initProduct(callbacks) {
   bridge = callbacks;
+  initAccount({state: productState, request: productRequest,
+    onUpdate: result => { productState.user = result.user; if (result.csrfToken) productState.csrfToken = result.csrfToken; updateAccount(); },
+    onDeleted: () => { clearSession(); routeTo('/login', {replace: true}); bridge.notify('账号及个人档案已删除。'); }
+  });
   physics = createKnowledgeDesk($('#physics-stage'), {onChoose: question => {
     $('#home-question').value = question;
     $('#home-question').focus();
@@ -451,8 +461,19 @@ export async function initProduct(callbacks) {
   $('#physics-nudge').onclick = () => physics?.nudge();
   document.querySelectorAll('[data-library-scope]').forEach(button => button.onclick = () => {
     const saved = button.dataset.libraryScope === 'saved';
-    routeTo('/library' + (saved ? '?saved=1' : ''));
+    const params = new URLSearchParams(); if (saved) params.set('saved', '1'); if (libraryQuery) params.set('q', libraryQuery);
+    routeTo('/library' + (params.size ? '?' + params : ''));
   });
+  $('#library-search').oninput = () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      if (productState.page !== 'library') return;
+      libraryQuery = $('#library-search').value.trim();
+      const params = new URLSearchParams(); if (libraryScope === 'saved') params.set('saved', '1'); if (libraryQuery) params.set('q', libraryQuery);
+      history.replaceState(null, '', '/library' + (params.size ? '?' + params : ''));
+      loadLibrary();
+    }, 250);
+  };
   $('#library-more').onclick = () => { if (!listBusy && nextCursor) loadLibrary({append: true}); };
   $('#library-retry').onclick = () => loadLibrary();
   $('#delete-record-cancel').onclick = () => $('#delete-record-dialog').close();

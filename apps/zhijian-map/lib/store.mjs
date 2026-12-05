@@ -33,6 +33,27 @@ export function createStore({dbPath, now = Date.now}) {
       return {id, username, displayName, createdAt};
     },
     publicUser,
+    updateProfile(userId, displayName) {
+      db.prepare('UPDATE users SET display_name=? WHERE id=?').run(displayName, userId);
+      return publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(userId));
+    },
+    changePassword(userId, passwordRecord) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('UPDATE users SET password_record=? WHERE id=?').run(passwordRecord, userId);
+        db.prepare('DELETE FROM sessions WHERE user_id=?').run(userId);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+    deleteUser: userId => db.prepare('DELETE FROM users WHERE id=?').run(userId),
+    exportAccount(userId) {
+      const size = db.prepare('SELECT COALESCE(SUM(length(CAST(body_json AS BLOB))),0) AS bytes FROM maps WHERE user_id=?').get(userId);
+      if (size.bytes > 8 * 1024 * 1024) throw new AppError('EXPORT_TOO_LARGE', '档案较多，请打开地图分别导出。', 413);
+      return {format: 'zhijian-account', version: 1, exportedAt: new Date(now()).toISOString(),
+        user: publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(userId)),
+        records: db.prepare('SELECT * FROM maps WHERE user_id=? ORDER BY created_at DESC,id DESC').all(userId)
+          .map(row => ({record: record(row), map: JSON.parse(row.body_json)}))};
+    },
     putSession({tokenHash, userId, csrfToken, expiresAt}) {
       db.prepare('DELETE FROM sessions WHERE expires_at<=?').run(now());
       db.prepare('INSERT INTO sessions(token_hash,user_id,csrf_token,expires_at) VALUES(?,?,?,?)').run(tokenHash, userId, csrfToken, expiresAt);
@@ -55,13 +76,19 @@ export function createStore({dbPath, now = Date.now}) {
         .run(id, userId, String(map.title || map.query || '未命名探索').slice(0, 180), String(map.query || '').slice(0, 500), String(map.category || '知乎社区观点').slice(0, 80), String(map.analysisMode || 'unknown').slice(0, 80), body, timestamp, timestamp);
       return {map, record: record(getMapRow(userId, id))};
     },
-    listMaps(userId, {scope, limit, cursor}) {
+    listMaps(userId, {scope, limit, cursor, query = ''}) {
       let where = 'user_id=?'; const args = [userId];
       if (scope === 'saved') where += ' AND saved=1';
+      if (query) {
+        const pattern = '%' + query.replace(/[\\%_]/g, '\\$&') + '%';
+        where += " AND (title LIKE ? ESCAPE '\\' OR query LIKE ? ESCAPE '\\')";
+        args.push(pattern, pattern);
+      }
+      const matches = Number(db.prepare(`SELECT COUNT(*) AS count FROM maps WHERE ${where}`).get(...args).count);
       if (cursor) { where += ' AND (created_at<? OR (created_at=? AND id<?))'; args.push(cursor.createdAt, cursor.createdAt, cursor.id); }
       const rows = db.prepare(`SELECT * FROM maps WHERE ${where} ORDER BY created_at DESC,id DESC LIMIT ?`).all(...args, limit + 1);
       const more = rows.length > limit, items = rows.slice(0, limit).map(record), last = items.at(-1);
-      return {items, nextCursor: more && last ? Buffer.from(JSON.stringify({createdAt: last.createdAt, id: last.id})).toString('base64url') : null, stats: stats(userId)};
+      return {items, nextCursor: more && last ? Buffer.from(JSON.stringify({createdAt: last.createdAt, id: last.id})).toString('base64url') : null, stats: stats(userId), matches};
     },
     getMap(userId, id) {
       const row = getMapRow(userId, id);

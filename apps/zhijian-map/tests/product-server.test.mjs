@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createApplication} from '../lib/application.mjs';
 import {createProductServer} from '../server.mjs';
+import {snapshotDatabase} from '../scripts/database.mjs';
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/map.json', import.meta.url), 'utf8')).map;
 const origin = 'http://127.0.0.1:4173';
@@ -31,6 +32,55 @@ function client(app, ip = 'test-client') {
   };
 }
 function inMemory(t, options = {}) { const app = createApplication({analysisService: mockService(), dbPath: ':memory:', ...options}); t.after(() => app.close()); return app; }
+
+test('account management rotates sessions, exports only owned maps and deletes account data', async t => {
+  const app = inMemory(t), a = client(app, 'owner'), other = client(app, 'other'), secondDevice = client(app, 'device');
+  await a.register('owner'); await other.register('other'); await secondDevice.login('owner');
+  const id = (await a.request('/api/analyze', {method:'POST',body:{query:'需要长期保存的研究'}})).data.record.id;
+  const renamed = await a.request('/api/auth/profile',{method:'PATCH',body:{displayName:'新的称呼'}});
+  assert.equal(renamed.data.user.displayName,'新的称呼');
+  assert.equal((await a.request('/api/auth/profile',{method:'PATCH',csrf:false,body:{displayName:'伪造'}})).status,403);
+  const exported = await a.request('/api/account/export');
+  assert.equal(exported.data.format,'zhijian-account'); assert.equal(exported.data.records[0].record.id,id);
+  assert.ok(!exported.raw.includes('password_record') && !exported.raw.includes(a.csrfToken) && !exported.raw.includes(password));
+  assert.equal((await other.request('/api/account/export')).data.records.length,0);
+  const oldCookie = a.cookie, nextPassword='new-private-password-2026';
+  const changed = await a.request('/api/auth/password',{method:'POST',body:{currentPassword:password,newPassword:nextPassword}});
+  assert.equal(changed.status,200);assert.notEqual(a.cookie,oldCookie);
+  assert.equal((await secondDevice.request('/api/auth/me')).data.user,null);
+  assert.equal((await client(app).login('owner',password)).status,401);
+  assert.equal((await a.request('/api/auth/password',{method:'POST',body:{currentPassword:password,newPassword:'another-private-password'}})).status,400);
+  assert.ok((await a.request('/api/auth/me')).data.user,'Incorrect current password must not log the user out.');
+  assert.equal((await a.request('/api/auth/account',{method:'DELETE',body:{password:nextPassword}})).status,400);
+  assert.equal((await a.request('/api/auth/account',{method:'DELETE',body:{password:nextPassword,confirm:'DELETE'}})).status,204);
+  assert.equal((await a.request('/api/maps')).status,401);
+  assert.equal((await client(app).login('owner',nextPassword)).status,401);
+  assert.equal((await other.request('/api/auth/me')).data.user.username,'other');
+});
+
+test('archive search is literal, paginated and isolated by account', async t => {
+  const app=inMemory(t),a=client(app,'search-a'),b=client(app,'search-b');await a.register('searcha');await b.register('searchb');
+  for(const query of ['学习方法','学习计划','包含百分号%与_的题目']) await a.request('/api/analyze',{method:'POST',body:{query}});
+  const first=(await a.request('/api/maps?q=学习&limit=1')).data;assert.equal(first.matches,2);assert.equal(first.items.length,1);assert.ok(first.nextCursor);
+  const next=(await a.request('/api/maps?q=学习&limit=1&cursor='+first.nextCursor)).data;assert.equal(next.items.length,1);assert.notEqual(first.items[0].id,next.items[0].id);
+  assert.equal((await a.request('/api/maps?q=%25')).data.items.length,1);
+  assert.equal((await a.request('/api/maps?q=_')).data.items.length,1);
+  assert.equal((await a.request('/api/maps?q='+encodeURIComponent("' OR 1=1 --"))).data.items.length,0);
+  assert.equal((await b.request('/api/maps?q=学习')).data.items.length,0);
+});
+
+test('backup includes live WAL state, refuses overwrite and restore revokes old sessions', async () => {
+  const dir=await mkdtemp(path.join(os.tmpdir(),'zhijian-backup-')), source=path.join(dir,'live.sqlite'),backup=path.join(dir,'backup.sqlite'),restored=path.join(dir,'restored.sqlite');
+  let app=createApplication({analysisService:mockService(),dbPath:source});
+  try{
+    const c=client(app);await c.register('backupuser');const result=await c.request('/api/analyze',{method:'POST',body:{query:'WAL中的最新档案'}});
+    await snapshotDatabase(source,backup);await assert.rejects(()=>snapshotDatabase(source,backup),{code:'EEXIST'});
+    await snapshotDatabase(backup,restored,{revokeSessions:true});app.close();app=createApplication({analysisService:mockService(),dbPath:restored});
+    const restoredClient=client(app);assert.equal((await restoredClient.request('/api/auth/me',{cookieOverride:c.cookie})).data.user,null);
+    assert.equal((await restoredClient.login('backupuser')).status,200);
+    assert.equal((await restoredClient.request('/api/maps/'+result.data.record.id)).data.map.query,'WAL中的最新档案');
+  }finally{app.close();assert.ok(path.dirname(path.resolve(dir))===path.resolve(os.tmpdir())&&path.basename(dir).startsWith('zhijian-backup-'));await rm(dir,{recursive:true,force:true});}
+});
 
 test('register, login and logout use private sessions and neutral login errors', async t => {
   const app = inMemory(t), c = client(app);

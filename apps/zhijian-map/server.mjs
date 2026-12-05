@@ -23,6 +23,10 @@ export function createProductServer({analysisService, dbPath, origin, port = 417
     try {
       const base = configuredOrigin || `http://${requestHost}`, url = new URL(req.url, base);
       if (url.origin !== base) { res.writeHead(403); res.end('Forbidden origin'); return; }
+      if (url.pathname === '/healthz' && req.method === 'GET') {
+        res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+        res.end(JSON.stringify({ok: true})); return;
+      }
       if (url.pathname.startsWith('/api/')) {
         let size = 0; const chunks = [];
         for await (const chunk of req) { size += chunk.length; if (size > 12288) { res.writeHead(413, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}); res.end(JSON.stringify({error: {code: 'BODY_TOO_LARGE', message: '请求内容过长。', retryable: false}})); return; } chunks.push(chunk); }

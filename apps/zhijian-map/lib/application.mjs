@@ -90,6 +90,41 @@ export function createApplication({analysisService, dbPath = defaultDatabase, or
           const token = readCookie(request, cookieName); if (token) store.deleteSession(tokenHash(token));
           return new Response(null, {status: 204, headers: {'Set-Cookie': cookie('', 0), 'Cache-Control': 'no-store'}});
         }
+        if (pathname === '/api/auth/profile') {
+          requireSession(session);
+          if (request.method !== 'PATCH') throw new AppError('METHOD_NOT_ALLOWED', '此接口只接受 PATCH。', 405);
+          requireCsrf(request, session);
+          const body = await input(request), name = typeof body.displayName === 'string' ? body.displayName.trim() : '';
+          if (!name || Array.from(name).length > 40 || /[\u0000-\u001f\u007f]/.test(name) || Object.keys(body).some(key => key !== 'displayName')) throw new AppError('INVALID_DISPLAY_NAME', '称呼需为 1–40 个字符。');
+          return json({user: store.updateProfile(session.user.id, name)});
+        }
+        if (pathname === '/api/auth/password' || pathname === '/api/auth/account') {
+          requireSession(session);
+          const deleting = pathname.endsWith('/account');
+          if (request.method !== (deleting ? 'DELETE' : 'POST')) throw new AppError('METHOD_NOT_ALLOWED', '此接口不支持该操作。', 405);
+          requireCsrf(request, session); consume(`sensitive:${session.user.id}`, 5, 15 * 60000);
+          const body = await input(request), currentPassword = deleting ? body.password : body.currentPassword;
+          passwordInput(currentPassword);
+          if (deleting && body.confirm !== 'DELETE') throw new AppError('DELETE_CONFIRMATION_REQUIRED', '请先确认删除账号及全部档案。');
+          if (!deleting) passwordInput(body.newPassword);
+          const row = store.getUserByUsername(session.user.username);
+          if (!(await verifyPassword(currentPassword, row?.password_record))) throw new AppError('PASSWORD_INCORRECT', '当前密码不正确。');
+          const nextRecord = deleting ? null : await hashPassword(body.newPassword);
+          requireSession(sessionFor(request));
+          if (deleting) {
+            store.deleteUser(session.user.id);
+            return new Response(null, {status: 204, headers: {'Set-Cookie': cookie('', 0), 'Cache-Control': 'no-store'}});
+          }
+          store.changePassword(session.user.id, nextRecord);
+          const created = createSession(session.user, request);
+          return json(created.body, 200, created.headers);
+        }
+        if (pathname === '/api/account/export') {
+          requireSession(session);
+          if (request.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED', '此接口只接受 GET。', 405);
+          consume(`export:${session.user.id}`, 3);
+          return json(store.exportAccount(session.user.id));
+        }
         if (pathname === '/api/analyze') {
           requireSession(session); if (request.method !== 'POST') throw new AppError('METHOD_NOT_ALLOWED', '此接口只接受 POST。', 405);
           requireCsrf(request, session);
@@ -104,10 +139,12 @@ export function createApplication({analysisService, dbPath = defaultDatabase, or
         if (pathname === '/api/maps') {
           requireSession(session); if (request.method !== 'GET') throw new AppError('METHOD_NOT_ALLOWED', '此接口只接受 GET。', 405);
           const scope = url.searchParams.get('scope') || 'all', limitValue = url.searchParams.get('limit') || '20', limit = Number(limitValue);
+          const query = (url.searchParams.get('q') || '').trim();
+          if (Array.from(query).length > 100 || /[\u0000-\u001f]/.test(query)) throw new AppError('INVALID_SEARCH', '搜索词最多 100 个字符。');
           if (!['all', 'saved'].includes(scope) || !/^\d{1,3}$/.test(limitValue) || limit < 1 || limit > 50) throw new AppError('INVALID_PAGINATION', '档案筛选或分页参数不正确。');
           let cursor = null; const value = url.searchParams.get('cursor');
           if (value) { try { if (value.length > 256 || !/^[\w-]+$/.test(value)) throw new Error(); cursor = JSON.parse(Buffer.from(value, 'base64url').toString()); if (!cursor || !/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(cursor.createdAt) || !/^[\da-f-]{36}$/.test(cursor.id)) throw new Error(); } catch { throw new AppError('INVALID_CURSOR', '档案分页已失效，请重新打开列表。'); } }
-          return json(store.listMaps(session.user.id, {scope, limit, cursor}));
+          return json(store.listMaps(session.user.id, {scope, limit, cursor, query}));
         }
         const match = pathname.match(/^\/api\/maps\/([a-f\d-]{36})$/);
         if (match) {

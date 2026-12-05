@@ -1,0 +1,27 @@
+.account-settings{display:inline-flex;align-items:center;background:none;border:0;color:var(--ink);padding:8px 0;min-height:44px;font:inherit;cursor:pointer}
+.account-settings:hover{text-decoration:underline;text-underline-offset:5px}
+.archive-search{display:flex;align-items:center;gap:18px;margin:18px 0 10px;font-size:13px;color:var(--muted)}
+.archive-search input{width:min(420px,100%);min-width:0;min-height:46px;background:#fff;border:1px solid var(--rule);padding:10px 14px;color:var(--ink);font-size:16px}
+#account-dialog{display:none;width:min(560px,calc(100% - 32px));max-height:calc(100dvh - 32px);margin:auto;padding:30px;border:1px solid var(--rule);border-radius:4px;background:#fff;color:var(--ink);overflow:auto;overscroll-behavior:contain;box-shadow:0 20px 90px #15221b26}
+#account-dialog[open]{display:block}
+#account-dialog::backdrop{background:#20282166;backdrop-filter:blur(7px)}
+.account-close{position:absolute;right:12px;top:12px;width:44px;height:44px;border:0;background:none;color:var(--ink);font-size:26px;cursor:pointer}
+#account-title{font:500 29px/1.5 var(--product-font);margin:0;padding-right:35px}
+.account-caption{font-size:13px;color:var(--muted);margin-top:8px}
+.account-dialog section{border-top:1px solid var(--rule);padding-top:23px;margin-top:23px}
+.account-dialog h3{font-size:16px;font-weight:500;margin:0 0 12px}
+.account-dialog section>p,.account-dialog details>p{font-size:13px;line-height:1.8;color:var(--muted);margin:0 0 14px}
+.account-dialog form{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+.account-dialog label{font-size:13px;margin-top:4px}
+.account-dialog input:not([type=checkbox]){width:100%;min-height:46px;border:1px solid var(--rule);background:#fff;color:var(--ink);padding:10px 12px;font-size:16px}
+.account-dialog small{font-size:12px;color:var(--muted)}
+.account-dialog button:not(.account-close){font-size:13px;min-height:44px;padding:9px 15px}
+.account-dialog [role=status]{font-size:13px;line-height:1.7;color:var(--muted);min-height:0;margin:0}
+.account-dialog [role=status]:not(:empty){margin-top:8px}
+.account-dialog details{margin-top:22px}
+.account-dialog summary{color:#a43e34;cursor:pointer;font-size:13px;min-height:44px;padding:10px 0}
+.delete-ack{display:flex;align-items:flex-start;gap:10px;cursor:pointer;line-height:1.6}
+.delete-ack input{width:18px;height:18px;flex-shrink:0;margin-top:2px;accent-color:#a43e34}
+.account-dialog .danger{background:#a43e34;color:#fff;border:1px solid #a43e34}
+.account-dialog [disabled]{opacity:.55;cursor:wait}
+@media(max-width:600px){.archive-search{display:block}.archive-search>span{display:block;margin-bottom:8px}.archive-search input{width:100%}#account-dialog{padding:25px 22px;max-height:calc(100dvh - 24px)}}

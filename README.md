@@ -40,9 +40,13 @@ npm run dev
 3. 在卷宗或依据库打开知乎原文，收藏地图，在个人档案中继续阅读或删除。
 4. 退出后重新登录，检查档案仍属于当前账号。
 
+个人档案支持关键词搜索；右上角账号设置支持修改称呼和密码、导出全部档案及确认删除账号。改密撤销旧会话，账号删除同时移除本人档案。
+
 在主应用目录运行 `npm run check`、`npm test`；`node tests/product-flow-browser.mjs` 验证本机账号与存档流程。浏览器验收使用注入的模拟分析服务和临时数据库，不消耗真实知乎接口额度；通过情况以实际命令输出为准。
 
 更多配置与范围见[主应用 README](apps/zhijian-map/README.md)与[产品说明](apps/zhijian-map/docs/PRODUCT.md)。
+
+本机／容器交付使用 [部署、备份与恢复说明](apps/zhijian-map/docs/DEPLOYMENT.md)；接口见 [API 契约](apps/zhijian-map/docs/API.md)。仓库 CI 覆盖构建、服务测试、浏览器流程和容器启动，不需要真实知乎凭据。
 
 ## 数据与素材
 

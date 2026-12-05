@@ -42,3 +42,10 @@ apps/zhijian-map/dist/server/
 **/test-results/
 .DS_Store
 Thumbs.db
+
+# Private account and map database (including SQLite journal files)
+**/.data/
+**/*.sqlite
+**/*.sqlite-*
+**/*.db
+**/*.db-*

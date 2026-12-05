@@ -19,3 +19,10 @@
 | `dist/assets/liu-kanshan-guide-official.png` | https://hackathon-s3.event.zhihu.com/assets/kanshan-support-guide.png | 512 × 512 | 原始 RGBA PNG，alpha 范围 0—255 | 阅读指南或分析过程提示；巫师造型持杖，避免放在密集正文旁抢占空间 |
 
 均已实际查看：第一张为背包、深蓝外套的刘看山全身形象，第二张为紫色巫师袍与法杖造型。图像没有背景颜色，不需要 CSS 去底。前端应提供简洁的 `alt="知乎官方 IP 刘看山"` 或在纯装饰位置使用空 alt，并在适当位置保留官方素材来源。
+
+## 第三方交互引擎
+
+- Matter.js 0.20.0：主页二维刚体物理引擎，来源为项目固定的 npm 依赖 `matter-js`；构建时复制浏览器版本，MIT 许可全文保留于 `dist/vendor/MATTER-LICENSE.txt`。
+- Three.js：观点空间的三维渲染引擎，MIT 许可全文保留于 `dist/vendor/THREE-LICENSE.txt`。
+
+引擎许可不改变上述知乎官方角色素材的版权与活动使用范围。

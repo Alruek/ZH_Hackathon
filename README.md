@@ -1,37 +1,51 @@
 # 知见地图 · 观点引力场
 
-把一个问题展开为可以探索的观点、前提和依据。拖动 Three.js 三维装置，点击观点进入卷宗，也可切换平面阅读；输入问题与个人处境后，通过知乎搜索和直答整理分歧，并回到原始回答核对。
+从一个问题出发，把建议展开成观点、适用条件和知乎依据。注册登录后，拖动物理主页中的知识物件，输入自己的问题与处境，再进入三维地图比较分歧、打开原文，把探索留在个人档案里。
 
-## 三个模块
+## 运行主应用
 
-| 目录 | 用途 | 运行或构建 |
+需要 **Node.js 24+**。在仓库根目录执行：
+
+```powershell
+cd apps/zhijian-map
+npm ci
+Copy-Item .env.example .env
+```
+
+在本机 `.env` 配置自己的 `ZHIHU_ACCESS_SECRET`，再运行：
+
+```powershell
+npm run build
+npm run dev
+```
+
+打开 http://127.0.0.1:4173 。`npm run dev` 通过 Node 的 `--env-file-if-exists=.env` 加载本机配置；真实知乎分析需要有效凭据与可用额度。`.env`、SQLite 数据和平台身份文件不得提交到 Git。
+
+主应用使用同源 Node 服务、SQLite 和 scrypt 密码校验。分析自动写入当前账号档案；收藏、删除与退出重登都作用于服务端记录。同一持久服务的不同设备可以登录同一账号读取档案，长期保留依赖数据库磁盘与备份。
+
+## 仓库结构
+
+| 目录 | 用途 | 当前部署方式 |
 | --- | --- | --- |
-| [apps/zhijian-map](apps/zhijian-map) | 完整界面、本机 Node 服务与 Worker 源码 | Node.js 22+；`npm ci` 后 `npm run dev`；`npm run build` 生成 Worker |
-| [deploy/aiworks-frontend](deploy/aiworks-frontend) | 知乎托管的独立静态前端 | 用任意静态 HTTP 服务打开根 `index.html`，无安装或构建依赖 |
-| [services/analysis-api](services/analysis-api) | 供静态前端调用的独立分析 API | 无第三方依赖；`npm run build` 生成单文件 Worker |
+| [apps/zhijian-map](apps/zhijian-map) | 含账号、物理主页、观点地图和个人档案的主应用 | Node.js 24+ 与持久磁盘；构建准备 Matter.js 前端依赖并检查源码 |
+| [deploy/aiworks-frontend](deploy/aiworks-frontend) | 早期独立静态前端 | 无账号的旧部署版本；配置自己的 HTTPS API origin 后使用 |
+| [services/analysis-api](services/analysis-api) | 供早期静态前端调用的独立 API | 无账号的 Worker 版本；构建生成 Worker |
 
-请在对应模块目录执行命令。主应用的 `dist/` 保存手写前端源码，只有 `dist/server/` 是生成产物。API 的整个 `dist/` 都是生成产物。
+旧静态前端与 Worker 不包含主应用新加入的账号和 SQLite 档案，不能据此宣称新版账号已部署到 Sites 或 D1。主应用 `dist/` 保存前端源码；主线构建不再生成 Worker。
 
-## 配置自己的服务
+## 使用与验证
 
-`ZHIHU_ACCESS_SECRET` 只配置在本机服务端环境或部署平台的 Secret 中，变量名见各模块的空 `.env.example`。本机主应用读取进程环境；独立 Worker 读取运行时 `env.ZHIHU_ACCESS_SECRET`，应部署到兼容 Worker 的平台。项目不会自动读取 `.env` 文件。
+1. 注册账号：用户名为 3–32 位 ASCII 字符，密码为 12–128 位。
+2. 登录后在主页输入问题与可选处境，比较四个观点的适用条件、取舍与引用。
+3. 在卷宗或依据库打开知乎原文，收藏地图，在个人档案中继续阅读或删除。
+4. 退出后重新登录，检查档案仍属于当前账号。
 
-独立 API 提供 `GET /healthz`、`GET /api/health`、`POST /api/analyze`，后者接收 `query` 与可选 `context`。健康检查不会消耗知乎搜索或直答额度。
+在主应用目录运行 `npm run check`、`npm test`；`node tests/product-flow-browser.mjs` 验证本机账号与存档流程。浏览器验收使用注入的模拟分析服务和临时数据库，不消耗真实知乎接口额度；通过情况以实际命令输出为准。
 
-静态前端默认使用无效占位地址 `https://api.invalid`，不会请求任何已有服务。部署时同时修改：
+更多配置与范围见[主应用 README](apps/zhijian-map/README.md)与[产品说明](apps/zhijian-map/docs/PRODUCT.md)。
 
-1. `deploy/aiworks-frontend/public/deployment-config.js`：填写自己的 HTTPS API origin。
-2. `deploy/aiworks-frontend/index.html`：在 CSP 的 `connect-src` 中加入该 origin。
+## 数据与素材
 
-后端需允许该前端的跨源请求和 OPTIONS。当前 API 使用无凭证 CORS；CORS 不是身份认证。每实例缓存、限流不等同于全局配额，上线前应按自己的额度配置访问和用量控制。托管身份文件不在仓库中；普通构建无需平台身份，使用 Sites 时由平台工具在本地创建自己的 `.openai/hosting.json`。
+知乎来源由服务端检索返回，通过 `sourceIds` 关联观点；作者、标题和摘要可回溯，**检索摘要不是完整回答全文**。模型整理仍可能遗漏条件，重要判断需要回到原文核对。无结果、故障和仅来源摘录的降级按实际状态呈现。
 
-## 依据与数据边界
-
-- 来源链接来自真实知乎接口；观点通过 `sourceIds` 关联回答或文章，展示作者、标题与检索摘要。摘要不是全文，归纳仍需回到原文核对。
-- 资料不足、无结果或上游失败会明确提示；来源摘录降级与完整分析分开标识，不用示例冒充实时结果。
-- 最近 12 次历史、收藏和导入地图仅保存在当前浏览器，可导出 Markdown / JSON；清理站点数据会丢失本地记录。当前没有云端账号、跨设备同步或团队协作。
-- 各模块保留离线测试源码；本仓库不包含个人运行记录、真实接口凭证或部署身份。
-
-## 素材与许可
-
-刘看山素材来自知乎赛事官方，仅按活动授权范围使用，不能视为通用商用素材；出处和限制见 [素材来源](apps/zhijian-map/ASSET-SOURCES.md)。Three.js 的 MIT 许可原文分别随模块保留在 `vendor/` 中。本仓库没有给全部内容统一套用 MIT，代码、第三方依赖及官方素材应分别按各自授权处理。
+刘看山素材按知乎活动授权范围使用，出处与限制见[素材来源](apps/zhijian-map/ASSET-SOURCES.md)。Three.js、Matter.js 等第三方依赖分别遵循其许可；本仓库未给官方素材或第三方内容统一套用代码许可。

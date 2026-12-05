@@ -1,19 +1,26 @@
 {
   "name": "zhijian-map",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
-    "dev": "node server.mjs",
-    "check": "node --check dist/app.js && node --check dist/scene.js && node --check dist/data.js && node --check server.mjs && node --check lib/analysis.mjs && node --check lib/http.mjs && node --check worker/index.js",
-    "build": "node scripts/build-worker.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "dev": "node --env-file-if-exists=.env server.mjs",
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "check": "node scripts/check.mjs",
+    "build": "npm run vendor:physics && npm run check",
+    "vendor:physics": "node scripts/vendor-physics.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "node tests/product-flow-browser.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
     "puppeteer-core": "^26.0.0"
   },
   "dependencies": {
+    "matter-js": "0.20.0",
     "three": "^0.187.0"
   }
 }

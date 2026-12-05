@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+.data
+.build
+node_modules
+qa-artifacts
+dist/server
+dist/.openai
+*.sqlite*
+*.db*
+*.tar.gz

@@ -51,6 +51,7 @@ const origin = 'http://127.0.0.1:' + product.server.address().port;
 const browser = await puppeteer.launch({executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: process.env.CI ? ['--no-sandbox', '--disable-setuid-sandbox'] : []});
 const page = await browser.newPage();
 page.setDefaultTimeout(12000);
+page.setDefaultNavigationTimeout(30000);
 const runtimeErrors = [], results = [], blockedBrowserRequests = [];
 const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 const usernameA = 'qa_a_' + Date.now().toString(36);
@@ -148,6 +149,7 @@ try {
   await step('poster has real physics; dragging does not accidentally open login', async () => {
     await page.goto(origin + '/login', {waitUntil: 'networkidle0'});
     await page.waitForFunction(() => window.__posterPhysics?.ready && window.__posterPhysics.snapshot().active);
+    assert.equal(await page.$('#scene-host canvas'), null, 'The entrance must not allocate the map WebGL scene.');
     assert.equal(await page.$eval('#entry-dialog', dialog => dialog.open), false);
     assert.ok(await page.evaluate(() => window.__posterPhysics.bodyCount >= 3));
     const object = await page.$('#poster-stage [data-physics-id="0"]');
@@ -320,7 +322,11 @@ try {
     for (const width of [1440, 390]) {
       await page.setViewport({width, height: 1000});
       for (const route of ['/home', '/library', '/explore?id=' + encodeURIComponent(recordId)]) {
-        await page.goto(origin + route, {waitUntil: 'networkidle0'}); await wait(100); await noOverflow(page, width, route + ' at ' + width);
+        await page.goto(origin + route, {waitUntil: 'domcontentloaded'});
+        await page.waitForFunction(() => document.documentElement.dataset.productReady === 'true');
+        if (route.startsWith('/explore')) await page.waitForFunction(title => document.querySelector('#topic-title').textContent === title, {}, question);
+        else assert.equal(await page.$('#scene-host canvas'), null, 'Account routes must not allocate the map WebGL scene.');
+        await noOverflow(page, width, route + ' at ' + width);
       }
       if (width === 390) await page.screenshot({path: path.join(output, 'product-flow-explore-390.png'), fullPage: true});
     }

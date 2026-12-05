@@ -103,7 +103,7 @@ $('#condition').onchange=event=>{condition=event.target.value;const matching=vis
 $('#save').onclick=async()=>{const record=productState.currentRecord;if(!productState.user||!record)return;$('#save').disabled=true;try{const result=await productRequest('/api/maps/'+encodeURIComponent(record.id),{method:'PATCH',body:{saved:!record.saved}});if(!result?.record)throw Error('未能确认收藏状态，请刷新后重试。');updateProductRecord(result.record);updateSaved();markRecordsChanged();notify(result.record.saved?'已收藏到你的账号。':'已取消收藏。');}catch(error){notify(error.message);}finally{updateSaved();}};
 $('#collection').onclick=()=>{cancelAnalysis();routeTo('/library');};$('#history-open').onclick=()=>{cancelAnalysis();routeTo('/library');};$('#evidence-open').onclick=()=>{renderEvidenceLibrary();$('#evidence-dialog').showModal();};$('#explore').onclick=()=>routeTo('/explore');$('#about').onclick=()=>$('#about-dialog').showModal();$('#import-open').onclick=()=>$('#import-dialog').showModal();document.querySelectorAll('[data-close]').forEach(button=>button.onclick=()=>button.closest('dialog').close());
 document.addEventListener('product:record',updateSaved);
-document.addEventListener('product:route',event=>{scene?.pause(paused||view!=='map'||event.detail.page!=='explore');});
+document.addEventListener('product:route',event=>{scene?.pause(paused||view!=='map'||event.detail.page!=='explore');if(event.detail.page==='explore')void ensureScene();});
 $('#export').onclick=exportNotes;$('#download-json').onclick=exportJson;$('#import-template').onclick=exportJson;
 $('#map-file').onchange=async event=>{const file=event.target.files[0];if(!file)return;try{if(file.size>300000)throw Error('文件超过 300 KB，请缩减文本后重新导入。');const map=validateMap(JSON.parse(await file.text()));cancelAnalysis();custom.push(map);loadTopic(map);$('#import-dialog').close();$('#import-status').textContent='导入成功。';notify('地图已导入；文件未上传。');}catch(error){$('#import-status').textContent=error instanceof SyntaxError?'文件不是有效的 JSON，请检查格式后重试。':error.message;}finally{event.target.value='';}};
 async function checkHealth(){try{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),7000);let response;try{response=await fetch('/api/health',{signal:controller.signal,cache:'no-store'});}finally{clearTimeout(timer);}const health=await response.json();healthConfigured=response.ok&&health.configured===true;$('#connection-status').textContent=healthConfigured?'知乎开放能力已连接':'知乎服务尚未配置，可先体验示例地图。';$('#connection-status').dataset.state=healthConfigured?'connected':'unavailable';}catch{$('#connection-status').textContent='暂时无法连接分析服务，可先体验示例地图。';$('#connection-status').dataset.state='unavailable';}}
@@ -112,7 +112,22 @@ function syncPauseButton(){$('#scene-pause').setAttribute('aria-pressed',String(
 $('#scene-pause').onclick=()=>{paused=!paused;scene?.pause(paused);syncPauseButton();};$('#scene-reset').onclick=()=>scene?.reset();$('#scene-kick').onclick=()=>scene?.impulse();reduced.addEventListener('change',e=>{paused=e.matches;scene?.pause(paused||view!=='map'||productState.page!=='explore');syncPauseButton();});syncPauseButton();
 function restoreHash(){const p=new URLSearchParams(location.hash.slice(1)),t=allTopics().find(t=>t.id===p.get('topic'))||examples[0],v=p.get('view'),c=p.get('condition'),n=p.get('node');loadTopic(t,{sync:false});if(c&&[...$('#condition').options].some(o=>o.value===c)){condition=c;$('#condition').value=c;}if(topic.nodes.some(x=>x.id===n))selected=n;renderNodes();renderDetail();setView(v==='list'?'list':'map');}
 window.addEventListener('hashchange',restoreHash);window.addEventListener('resize',positionLabels);restoreHash();
-try{const {createScene}=await import('./scene.js');scene=createScene($('#scene-host'),{onSelect:i=>selectNode(topic.nodes[i].id,{open:true,target:$(`.map-node[data-position="${i}"]`)}),onReady:()=>$('#scene-loading').hidden=true});scene.setTopic(topic.id);scene.setFilter(topic.nodes.flatMap((n,i)=>visibleNodes().includes(n)?[i]:[]));scene.pause(paused||view!=='map'||productState.page!=='explore');window.__gravityReady=true;}catch(error){console.warn('三维舞台未能启动，平面阅读仍可使用。',error);$('#scene-host').classList.add('is-fallback');$('#scene-loading').hidden=true;$('#map-hint').textContent='三维场景不可用，仍可点击观点阅读卷宗。';window.__gravityReady=false;}
+// Account pages do not need to allocate a WebGL context or compile scene shaders.
+let sceneTask;
+async function ensureScene(){
+  if(scene||sceneTask)return sceneTask;
+  sceneTask=(async()=>{
+    try{
+      const {createScene}=await import('./scene.js');
+      if(productState.page!=='explore')return;
+      scene=createScene($('#scene-host'),{onSelect:i=>selectNode(topic.nodes[i].id,{open:true,target:$(`.map-node[data-position="${i}"]`)}),onReady:()=>$('#scene-loading').hidden=true});
+      scene.setTopic(topic.id);scene.setFilter(topic.nodes.flatMap((n,i)=>visibleNodes().includes(n)?[i]:[]));scene.select(topic.nodes.findIndex(n=>n.id===selected));scene.pause(paused||view!=='map'||productState.page!=='explore');window.__gravityReady=true;positionLabels();
+    }catch(error){
+      console.warn('三维舞台未能启动，平面阅读仍可使用。',error);$('#scene-host').classList.add('is-fallback');$('#scene-loading').hidden=true;$('#map-hint').textContent='三维场景不可用，仍可点击观点阅读卷宗。';window.__gravityReady=false;
+    }
+  })();
+  try{await sceneTask;}finally{sceneTask=null;}
+}
 
 // Put the interactive stage before the full question ticket on small screens.
 const ticket=$('.question-ticket'),fox=$('.fox-assistant'),mobileLayout=matchMedia('(max-width:700px)');

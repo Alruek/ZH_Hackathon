@@ -6,7 +6,7 @@ export const productState = {user: null, currentRecord: null, page: 'loading', s
 let bridge, physics, posterPhysics, homeRipples, posterRipples, entryOpener;
 export function updateProductRecord() { productState.currentRecord = null; }
 export function markRecordsChanged() {}
-export async function productRequest() { throw new Error('免登录交互体验版不提供在线账号或实时分析。'); }
+export async function productRequest() { throw new Error('当前版本尚未提供账号服务。'); }
 
 function syncMotion() {
   posterRipples?.setPaused(!!posterPhysics?.snapshot().paused);
@@ -59,8 +59,13 @@ function openExample(id) {
   routeTo('/explore');
 }
 function chooseQuestion(question) {
-  const id = /城市|家乡/.test(question) ? 'city' : /考研|就业|收入|稳定|自由|取舍/.test(question) ? 'career' : /AI|基础/.test(question) ? 'ai' : 'learning-sourced-example';
-  openExample(id);
+  const field = $('#home-question');
+  if (field.readOnly) { bridge.notify('材料正在整理中，停止等待后可以换一个问题。'); return; }
+  field.value = question;
+  field.dispatchEvent(new Event('input', {bubbles: true}));
+  field.focus({preventScroll: true});
+  field.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest'});
+  bridge.notify('问题已放入输入框。可补充处境，再点击生成地图。');
 }
 export async function initProduct(callbacks) {
   bridge = callbacks;

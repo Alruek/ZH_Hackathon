@@ -1,5 +1,6 @@
 import {layoutMapLabels, prepareUtilityDialogs} from './map-layout.js';
 import {examples} from './data.js';
+import {apiConfigured, apiFetch, unconfiguredMessage} from './api-client.js';
 import {initProduct, productState, routeTo, updateProductRecord, markRecordsChanged} from './product.js';
 const $=selector=>document.querySelector(selector);
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
@@ -11,7 +12,8 @@ let custom=[],historyMaps=[],savedMaps=[],saved=[],topic=examples[0],selected=to
 const text=(value,max=1500)=>typeof value==='string'?value.slice(0,max):'';
 function safeZhihuUrl(value){try{const url=new URL(value);return url.protocol==='https:'&&(url.hostname==='zhihu.com'||url.hostname.endsWith('.zhihu.com'))?url.href:null;}catch{return null;}}
 function safeLegacyUrl(value){try{const url=new URL(value);return ['https:','http:'].includes(url.protocol)?url.href:null;}catch{return null;}}
-function normalizeMap(raw,{imported=false,preserveId=false}={}){
+function normalizeMap(raw,{imported=false,preserveId=false,realtime=false}={}){
+  if(realtime&&raw?.sample===true)throw Error('分析服务没有返回真实材料地图，请重试。');
   const required=['title','description','central','consensus','category'];
   for(const key of required)if(typeof raw?.[key]!=='string'||!raw[key].trim()||raw[key].length>3000)throw Error(`缺少有效的 ${key} 文本字段。`);
   if(!Array.isArray(raw.nodes)||raw.nodes.length!==4)throw Error('当前地图需要恰好四个观点节点。');
@@ -30,7 +32,8 @@ function normalizeMap(raw,{imported=false,preserveId=false}={}){
     const url=safeZhihuUrl(s.url);if(!url){if(imported)throw Error('来源库仅支持 HTTPS 知乎原文链接。');continue;}
     sourceIds.add(s.id);sources.push({id:text(s.id,160),title:text(s.title,350)||'知乎原始材料',url,author:text(s.author,120)||'作者信息未提供',type:text(s.type,50),excerpt:text(s.excerpt,440),publishedAt:typeof s.publishedAt==='number'||typeof s.publishedAt==='string'?s.publishedAt:null,votes:Number.isFinite(s.votes)?s.votes:undefined});
   }
-  return {id:imported&&!preserveId?'import-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)):text(raw.id,160)||'analysis-'+Date.now().toString(36),title:text(raw.title,300),short:text(raw.short,120)||text(raw.title,80),description:text(raw.description),central:text(raw.central,300),category:text(raw.category,120),consensus:text(raw.consensus),sample:raw.sample===true,origin:imported?'imported':raw.sample?'sample':'live',nodes,sources,generatedAt:typeof raw.generatedAt==='string'?raw.generatedAt:null,query:text(raw.query,160),context:text(raw.context,800),analysisMode:text(raw.analysisMode,80),limitations:Array.isArray(raw.limitations)?raw.limitations.filter(v=>typeof v==='string').map(v=>text(v,600)).slice(0,12):text(raw.limitations,2000),requestId:text(raw.requestId,160)};
+  if(realtime&&(!sources.length||nodes.some(node=>!node.sourceIds.length||node.sourceIds.some(id=>!sourceIds.has(id)))))throw Error('分析结果缺少完整的知乎依据，请重试。');
+  return {id:imported&&!preserveId?'import-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)):text(raw.id,160)||'analysis-'+Date.now().toString(36),title:text(raw.title,300),short:text(raw.short,120)||text(raw.title,80),description:text(raw.description),central:text(raw.central,300),category:text(raw.category,120),consensus:text(raw.consensus),sample:raw.sample===true,precomputed:!realtime&&raw.precomputed===true,origin:imported?'imported':raw.sample?'sample':'live',nodes,sources,generatedAt:typeof raw.generatedAt==='string'?raw.generatedAt:null,query:typeof raw.query==='string'?Array.from(raw.query).slice(0,160).join(''):'',context:typeof raw.context==='string'?Array.from(raw.context).slice(0,800).join(''):'',analysisMode:text(raw.analysisMode,80),limitations:Array.isArray(raw.limitations)?raw.limitations.filter(v=>typeof v==='string').map(v=>text(v,600)).slice(0,12):text(raw.limitations,2000),requestId:text(raw.requestId,160)};
 }
 let dossierGeneration=0;
 const allTopics=()=>[...new Map([...examples,...custom].map(t=>[t.id,t])).values()];
@@ -40,12 +43,23 @@ function foxMessage(message){$('#fox-message').textContent=message;}
 function rememberAnalysis(map){custom=[map,...custom.filter(t=>t.id!==map.id)].slice(0,20);markRecordsChanged();}
 function writeHash(){const params=new URLSearchParams({topic:topic.id,view,condition,node:selected});history.replaceState(null,'','#'+params.toString());}
 function prettyDate(value){if(value===null||value===undefined||value==='')return '';const date=new Date(typeof value==='number'?(value<1e12?value*1000:value):value);return Number.isNaN(date.getTime())?'':date.toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}
-function modeLabel(t){if(t.sample)return '交互示例';if(t.origin==='imported')return '本地导入';return t.analysisMode==='sources-only'?'原始材料整理（未完成模型归纳）':'预生成的知乎材料归纳（非实时）';}
-function renderTopics(){const box=$('#topic-buttons');box.replaceChildren();for(const t of [...examples,...custom.filter(item=>item.origin==='imported')]){const b=el('button');b.type='button';b.setAttribute('aria-pressed',String(t.id===topic.id));const shape=el('span','topic-shape');shape.dataset.topic=t.id;shape.setAttribute('aria-hidden','true');b.append(shape,el('span','',t.short),el('small','example-marker',t.origin==='imported'?'本地导入':t.sample?'推演示例':'真实材料示例'));b.onclick=()=>{cancelAnalysis();loadTopic(t);};box.append(b);}}
+function modeLabel(t){if(t.sample)return '交互推演示例';if(t.origin==='imported')return '本地导入';if(t.precomputed)return '预生成的知乎材料归纳（非实时）';return t.analysisMode==='sources-only'?'本次材料整理（未完成模型归纳）':'本次知乎材料分析';}
+function renderTopics(){const box=$('#topic-buttons');box.replaceChildren();for(const t of allTopics()){const b=el('button');b.type='button';b.setAttribute('aria-pressed',String(t.id===topic.id));const shape=el('span','topic-shape');shape.dataset.topic=t.id;shape.setAttribute('aria-hidden','true');b.append(shape,el('span','',t.short),el('small','example-marker',t.origin==='imported'?'本地导入':t.sample?'推演示例':t.precomputed?'预生成材料':'本次分析'));b.onclick=()=>{cancelAnalysis();loadTopic(t);};box.append(b);}}
 function updateSaved(){}
 function renderHistory(){}
 function limitationsText(t){return Array.isArray(t.limitations)?t.limitations.join('；'):t.limitations||'';}
-function loadTopic(t,{sync=true}={}){interruptDossier();if(t.sample||t.origin==='imported')updateProductRecord(null);topic=t;selected=t.nodes[0].id;condition='all';$('#condition').replaceChildren(new Option('全部条件','all'));for(const c of new Set(t.nodes.flatMap(n=>n.conditions)))$('#condition').append(new Option(c,c));$('#topic-title').textContent=t.title;$('#topic-category').textContent=t.category;$('#topic-description').textContent=t.description;$('#central-question').textContent=t.central;$('#consensus-text').textContent=t.consensus;$('#data-label').textContent=t.sample?'推演示例':t.origin==='imported'?'导入地图':t.analysisMode==='sources-only'?'预生成材料':'预生成材料';$('#data-note').textContent=t.sample?'当前是交互推演示例，尚未关联真实来源，不代表真实知乎用户观点。':t.origin==='imported'?'当前地图由本地文件导入，来源与归纳均需核对。':'这是知乎开放接口预生成的真实材料示例，非实时分析。观点、前提与共同点为模型整理结果，请按生成时间与原文核对。';$('#map-disclosure').hidden=t.analysisMode!=='sources-only';$('#map-disclosure').textContent=t.analysisMode==='sources-only'?'模型归纳未完成。当前仅整理检索材料，不能视为已验证结论。':'';$('#analysis-record').hidden=!!t.sample;$('#analysis-mode').textContent=modeLabel(t);$('#analysis-time').textContent=prettyDate(t.generatedAt)?'生成于 '+prettyDate(t.generatedAt):'';$('#analysis-limitations').textContent=limitationsText(t);renderTopics();renderNodes();renderDetail();updateSaved();renderEvidenceLibrary();scene?.setTopic(t.id);scene?.setFilter([0,1,2,3]);foxMessage(t.sample?'先看依据，再下结论。':t.analysisMode==='sources-only'?'材料已找到，暂未完成模型归纳。':'观点已整理，记得回到知乎原文核对。');if(sync)writeHash();}
+function loadTopic(t,{sync=true}={}){
+  interruptDossier();if(t.sample||t.origin==='imported')updateProductRecord(null);
+  topic=t;selected=t.nodes[0].id;condition='all';
+  $('#condition').replaceChildren(new Option('全部条件','all'));for(const c of new Set(t.nodes.flatMap(n=>n.conditions)))$('#condition').append(new Option(c,c));
+  $('#topic-title').textContent=t.title;$('#topic-category').textContent=t.category;$('#topic-description').textContent=t.description;$('#central-question').textContent=t.central;$('#consensus-text').textContent=t.consensus;
+  $('#data-label').textContent=t.sample?'推演示例':t.origin==='imported'?'导入地图':t.precomputed?'预生成材料':'本次分析';
+  $('#data-note').textContent=t.sample?'当前是交互推演示例，尚未关联真实来源，不代表真实知乎用户观点。':t.origin==='imported'?'当前地图由本地文件导入，来源与归纳均需核对。':t.precomputed?'这是知乎开放接口预生成的真实材料示例，非实时分析。观点、前提与共同点为模型整理结果，请按生成时间与原文核对。':'本次分析根据知乎检索材料生成。观点、前提与共同点为模型整理结果，请结合生成时间和知乎原文核对；地图仅保留在当前页面，导出后可留存。';
+  $('#map-disclosure').hidden=t.analysisMode!=='sources-only';$('#map-disclosure').textContent=t.analysisMode==='sources-only'?'模型归纳未完成。当前仅整理检索材料，不能视为已验证结论。':'';
+  $('#analysis-record').hidden=!!t.sample;$('#analysis-mode').textContent=modeLabel(t);$('#analysis-time').textContent=prettyDate(t.generatedAt)?'生成于 '+prettyDate(t.generatedAt):'';$('#analysis-limitations').textContent=limitationsText(t);
+  renderTopics();renderNodes();renderDetail();updateSaved();renderEvidenceLibrary();scene?.setTopic(t.id);scene?.setFilter([0,1,2,3]);
+  foxMessage(t.sample?'先看依据，再下结论。':t.analysisMode==='sources-only'?'材料已找到，暂未完成模型归纳。':'观点已整理，记得回到知乎原文核对。');if(sync)writeHash();
+}
 function renderNodes(){const nodes=$('#nodes'),list=$('#reading-list');nodes.replaceChildren();list.replaceChildren();const matching=visibleNodes();topic.nodes.forEach((n,i)=>{const b=el('button','map-node');b.dataset.position=i;b.type='button';b.classList.toggle('is-filtered',!matching.includes(n));b.setAttribute('aria-pressed',String(n.id===selected));b.setAttribute('aria-label','打开观点卷宗：'+n.title+'，适用条件：'+n.conditions.join('、'));const category=el('span','node-category'),categoryLabel=el('span','node-category-label',n.category),icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');const path=document.createElementNS(icon.namespaceURI,'path');path.setAttribute('d','M6 18 18 6M6 6h12v12');icon.append(path);category.append(categoryLabel,icon);b.append(category,el('strong','',n.title),el('span','node-condition',n.conditions.join(' / ')));b.onclick=e=>selectNode(n.id,{open:true,target:e.currentTarget});nodes.append(b);if(matching.includes(n)){const row=el('button','reading-item');row.dataset.position=i;row.append(el('strong','',n.title),el('span','',n.summary));row.onclick=e=>selectNode(n.id,{open:true,target:e.currentTarget});list.append(row);}});$('#map-hint').textContent=condition==='all'?'拖动装置旋转，点击观点进入卷宗。':`与“${condition}”相关的观点已突出。`;scene?.setFilter(topic.nodes.flatMap((n,i)=>matching.includes(n)?[i]:[]));positionLabels();}
 function uniqueSources(t=topic){return [...new Map((t.sources||[]).filter(s=>safeZhihuUrl(s.url)).map(s=>[s.url,s])).values()];}
 function sourcesFor(node){const ids=new Set(node.sourceIds||[]);return [...new Map((topic.sources||[]).filter(source=>ids.has(source.id)&&safeZhihuUrl(source.url)).map(source=>[source.url,source])).values()];}
@@ -99,15 +113,118 @@ function download(content,extension,type){const url=URL.createObjectURL(new Blob
 function exportJson(){download(JSON.stringify(topic,null,2),'json','application/json;charset=utf-8');}
 function exportNotes(){const lines=[`# ${topic.title}`,'',`分析方式：${modeLabel(topic)}`,`生成时间：${prettyDate(topic.generatedAt)||'未记录'}`,topic.sample?'交互演示，不代表真实知乎用户观点。':'归纳需要与原文核对；检索摘要不是全文。','',topic.description];if(topic.context)lines.push('',`本次处境：${topic.context}`);lines.push('','## 材料中的共同点（非权威结论）',topic.consensus);for(const n of topic.nodes){lines.push('',`## ${n.title}`,n.summary,'',`适用条件：${n.conditions.join('、')}`,`取舍：${n.tradeoff}`,`依据说明：${n.evidence}`);const linked=sourcesFor(n);for(const source of linked)lines.push(`- [${source.title}](${source.url}) / ${source.author}`);if(!linked.length)lines.push('原始来源：尚未关联，需补充核验。');}const sources=uniqueSources();if(sources.length){lines.push('','## 原始材料');for(const source of sources)lines.push('',`### ${source.title}`,`作者：${source.author}`,source.url,`检索摘要（非全文）：${source.excerpt}`);}const limitations=limitationsText(topic);if(limitations)lines.push('','## 限制与待核验项',limitations);download(lines.join('\n'),'md','text/markdown;charset=utf-8');notify('笔记已生成，已请求浏览器下载。');}
 function validateMap(raw){return normalizeMap(raw,{imported:true});}
-function cancelAnalysis(){}
+let activeAnalysis=null;
+const questionForms=()=>[...document.querySelectorAll('[data-question-form]')];
+function analysisFeedback(message,{retry=false}={}){
+  for(const form of questionForms()){
+    form.querySelector('[data-analysis-feedback]').textContent=message;
+    form.querySelector('[data-analysis-retry]').hidden=!retry;
+  }
+}
+function analysisBusy(busy){
+  for(const form of questionForms()){
+    form.setAttribute('aria-busy',String(busy));
+    const submit=form.querySelector('[type=submit]');submit.disabled=busy||!apiConfigured;submit.setAttribute('aria-busy',String(busy));
+    submit.querySelector('[data-submit-label]').textContent=busy?'正在整理材料…':'生成我的观点地图';
+    form.querySelector('[data-analysis-cancel]').hidden=!busy;
+    form.querySelectorAll('textarea').forEach(field=>field.readOnly=busy);
+    if(busy)form.querySelector('[data-analysis-retry]').hidden=true;
+  }
+}
+function cancelAnalysis(){
+  const job=activeAnalysis;if(!job)return;
+  job.cancelled=true;activeAnalysis=null;job.controller.abort();analysisBusy(false);
+  analysisFeedback('已停止等待本次分析，原有地图仍保留。本次结果不会替换地图。');
+}
+function failureMessage(status,code){
+  if(status===429)return '本次提问较多，请稍等一会儿再重试。原有地图仍保留。';
+  if(/NO_.*(RESULT|SOURCE|MATERIAL)|INSUFFICIENT_(SOURCE|EVIDENCE)|EMPTY_SEARCH/i.test(code))return '暂未找到足够的知乎依据。请换一个更具体的问题；原有地图仍保留。';
+  if(status===400||status===422)return '问题暂时无法分析。请写出具体的疑问，并把问题和处境控制在字数范围内。';
+  if(status===403)return '当前页面暂时无法使用提问服务，请稍后重试。可以继续阅读已有地图。';
+  if(/TIMEOUT|DEADLINE/i.test(code)||status===504)return '这次整理材料用时较长，请稍后重试。原有地图仍保留。';
+  return '这次分析未能完成，请稍后重试。原有地图仍保留。';
+}
+async function analyzeQuestion({query,context}){
+  if(activeAnalysis)return;
+  if(!apiConfigured){analysisFeedback(unconfiguredMessage);return;}
+  query=query.trim();context=context.trim();
+  if(!query){analysisFeedback('先写下一个具体问题，也可以点选桌面上的问题卡。');return;}
+  if(Array.from(query).length>160||Array.from(context).length>800){analysisFeedback('问题请控制在 160 字以内，处境说明请控制在 800 字以内。');return;}
+  const job={controller:new AbortController(),cancelled:false,timedOut:false,page:productState.page};
+  activeAnalysis=job;analysisBusy(true);analysisFeedback('正在检索知乎材料并整理四个角度，完成后附上原文依据。原有地图会保留。');
+  const timer=setTimeout(()=>{job.timedOut=true;job.controller.abort();},120000);
+  try{
+    const response=await apiFetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,context}),signal:job.controller.signal});
+    let payload;try{payload=await response.json();}catch{throw Error('分析服务暂未返回有效结果，请稍后重试。');}
+    if(!response.ok)throw Error(failureMessage(response.status,text(payload?.error?.code||payload?.code,100)));
+    if(activeAnalysis!==job||job.cancelled)return;
+    let map;try{map=normalizeMap(payload.map,{realtime:true});}catch{throw Error('本次结果缺少完整的观点或原文依据，请重试。原有地图仍保留。');}
+    map.id='analysis-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36));
+    map.query=query;map.context=context;map.requestId=text(payload.requestId||map.requestId,160);
+    if(!map.generatedAt||Number.isNaN(new Date(map.generatedAt).getTime()))throw Error('本次结果缺少有效的生成时间，请重试。原有地图仍保留。');
+    rememberAnalysis(map);activeAnalysis=null;analysisBusy(false);routeTo('/explore');loadTopic(map);
+    analysisFeedback(`已整理 ${uniqueSources(map).length} 份知乎材料。${payload.cacheHit?'本次复用了近期分析，请结合生成时间核对。':'点击观点即可查看原文依据。'} 刷新前可导出留存。`);
+    $('#topic-title').tabIndex=-1;$('#topic-title').focus({preventScroll:true});
+  }catch(error){
+    if(job.cancelled||activeAnalysis!==job)return;
+    const message=job.timedOut?'这次整理材料用时较长，已停止等待。请稍后重试，原有地图仍保留。':error.name==='TypeError'?'暂时连不上提问服务，请检查网络后重试。原有地图仍保留。':error.message;
+    analysisFeedback(message,{retry:true});foxMessage('这次没能完成，已有地图还在。');
+  }finally{
+    clearTimeout(timer);
+    if(activeAnalysis===job){activeAnalysis=null;analysisBusy(false);}
+  }
+}
+function bindQuestionForms(){
+  for(const form of questionForms()){
+    form.onsubmit=event=>{event.preventDefault();const query=form.querySelector('[data-question]').value,context=form.querySelector('[data-context]').value;if(!query.trim()){analysisFeedback('先写下一个具体问题，也可以点选桌面上的问题卡。');form.querySelector('[data-question]').focus();return;}void analyzeQuestion({query,context});};
+    form.querySelector('[data-analysis-cancel]').onclick=cancelAnalysis;
+    form.querySelector('[data-analysis-retry]').onclick=()=>form.requestSubmit();
+    for(const field of form.querySelectorAll('textarea')){
+      const limit=field.hasAttribute('data-question')?160:800;
+      const update=()=>{
+        if(field.composing)return;
+        field.value=Array.from(field.value).slice(0,limit).join('');
+        form.querySelector(`[data-count="${field.hasAttribute('data-question')?'question':'context'}"]`).textContent=Array.from(field.value).length+' / '+limit;
+        const selector=field.hasAttribute('data-question')?'[data-question]':'[data-context]';
+        for(const other of questionForms().filter(other=>other!==form)){
+          other.querySelector(selector).value=field.value;
+          other.querySelector(`[data-count="${field.hasAttribute('data-question')?'question':'context'}"]`).textContent=Array.from(field.value).length+' / '+limit;
+        }
+      };
+      field.addEventListener('compositionstart',()=>field.composing=true);
+      field.addEventListener('compositionend',()=>{field.composing=false;update();});
+      field.addEventListener('input',update);update();
+    }
+  }
+  analysisBusy(false);
+}
+let healthGeneration=0;
+function serviceStatus(message,state){for(const node of document.querySelectorAll('[data-service-status]')){node.textContent=message;node.dataset.state=state;}}
+async function checkHealth(){
+  const generation=++healthGeneration;
+  if(!apiConfigured){serviceStatus(unconfiguredMessage,'unavailable');return;}
+  serviceStatus('正在连接提问服务…','checking');
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+  try{
+    const response=await apiFetch('/api/health',{signal:controller.signal});const payload=await response.json();
+    if(generation!==healthGeneration)return;
+    if(!response.ok||payload.configured!==true)throw Error('unavailable');
+    serviceStatus('提问服务已连接 · 基于知乎材料生成','connected');
+  }catch{if(generation===healthGeneration)serviceStatus('提问服务暂未连接，可重试或先看示例。','unavailable');}
+  finally{clearTimeout(timer);}
+}
+bindQuestionForms();
+document.querySelectorAll('[data-service-retry]').forEach(button=>button.onclick=()=>void checkHealth());
+window.addEventListener('online',()=>void checkHealth());
+window.addEventListener('offline',()=>{healthGeneration++;serviceStatus('网络已断开，已有地图仍可阅读。','unavailable');});
+void checkHealth();
 $('#map-view').onclick=()=>setView('map');$('#list-view').onclick=()=>setView('list');
 $('#condition').onchange=event=>{condition=event.target.value;const matching=visibleNodes();if(matching.length&&!matching.some(n=>n.id===selected))selected=matching[0].id;renderNodes();renderDetail();scene?.select(topic.nodes.findIndex(n=>n.id===selected));scene?.impulse();writeHash();};
 $('#evidence-open').onclick=()=>{renderEvidenceLibrary();$('#evidence-dialog').showModal();};$('#explore').onclick=()=>routeTo('/explore');$('#about').onclick=()=>$('#about-dialog').showModal();$('#import-open').onclick=()=>$('#import-dialog').showModal();document.querySelectorAll('[data-close]').forEach(button=>button.onclick=()=>button.closest('dialog').close());
 document.addEventListener('product:record',updateSaved);
-document.addEventListener('product:route',event=>{scene?.pause(paused||view!=='map'||event.detail.page!=='explore');if(event.detail.page==='explore')void ensureScene();else{interruptDossier();document.querySelectorAll('.utility-dialog[open]').forEach(dialog=>dialog.close());}});
+document.addEventListener('product:route',event=>{if(activeAnalysis&&activeAnalysis.page!==event.detail.page)cancelAnalysis();scene?.pause(paused||view!=='map'||event.detail.page!=='explore');if(event.detail.page==='explore')void ensureScene();else{interruptDossier();document.querySelectorAll('.utility-dialog[open]').forEach(dialog=>dialog.close());}});
 $('#export').onclick=exportNotes;$('#download-json').onclick=exportJson;$('#import-template').onclick=exportJson;
 $('#map-file').onchange=async event=>{const file=event.target.files[0];if(!file)return;try{if(file.size>300000)throw Error('文件超过 300 KB，请缩减文本后重新导入。');const map=validateMap(JSON.parse(await file.text()));cancelAnalysis();custom=[map,...custom.filter(item=>item.id!==map.id)].slice(0,20);routeTo('/explore');loadTopic(map);$('#import-dialog').close();$('#import-status').textContent='导入成功。';notify('地图已导入当前页面；刷新前请导出留存，文件未上传。');}catch(error){$('#import-status').textContent=error instanceof SyntaxError?'文件不是有效的 JSON，请检查格式后重试。':error.message;}finally{event.target.value='';}};
-$('#connection-status').textContent='预生成示例，非实时分析';$('#connection-status').dataset.state='available';
 function syncPauseButton(){$('#scene-pause').setAttribute('aria-pressed',String(paused));$('#scene-pause').setAttribute('aria-label',paused?'恢复空间动效':'暂停空间动效');$('#scene-pause').title=paused?'恢复动效':'暂停动效';}
 $('#scene-pause').onclick=()=>{paused=!paused;scene?.pause(paused);syncPauseButton();};$('#scene-reset').onclick=()=>scene?.reset();$('#scene-kick').onclick=()=>scene?.impulse();reduced.addEventListener('change',e=>{paused=e.matches;scene?.pause(paused||view!=='map'||productState.page!=='explore');syncPauseButton();});syncPauseButton();
 function restoreHash(){const p=new URLSearchParams(location.hash.slice(1)),t=allTopics().find(t=>t.id===p.get('topic'))||examples[0],v=p.get('view'),c=p.get('condition'),n=p.get('node');loadTopic(t,{sync:false});if(c&&[...$('#condition').options].some(o=>o.value===c)){condition=c;$('#condition').value=c;}if(topic.nodes.some(x=>x.id===n))selected=n;renderNodes();renderDetail();setView(v==='list'?'list':'map');}

@@ -1,6 +1,6 @@
 # 知见地图 · 观点引力场
 
-从一个问题出发，把建议展开成观点、适用条件和知乎依据。注册登录后，拖动物理主页中的知识物件，输入自己的问题与处境，再进入三维地图比较分歧、打开原文，把探索留在个人档案里。
+从一个问题出发，把建议展开成观点、适用条件和知乎依据。公开体验版支持免登录输入问题，经过知乎检索和整理后进入三维地图比较分歧、打开原文；完整 Node 应用另提供账号和个人档案。
 
 ## 运行主应用
 
@@ -28,11 +28,11 @@ npm run dev
 | 目录 | 用途 | 当前部署方式 |
 | --- | --- | --- |
 | [apps/zhijian-map](apps/zhijian-map) | 含账号、物理主页、观点地图和个人档案的主应用 | Node.js 24+ 与持久磁盘；构建准备 Matter.js 前端依赖并检查源码 |
-| [deploy/aiworks-experience](deploy/aiworks-experience) | 免登录交互体验版：水波、物理桌面、三维地图及预生成来源示例 | 纯静态托管；不含实时分析、账号与云端档案 |
+| [deploy/aiworks-experience](deploy/aiworks-experience) | 免登录提问、互动水波、物理桌面、三维地图及来源示例 | 知乎静态托管前端，调用独立 HTTPS 分析 API；地图支持本地导出与导入 |
 | [deploy/aiworks-frontend](deploy/aiworks-frontend) | 早期独立静态前端 | 无账号的旧部署版本；配置自己的 HTTPS API origin 后使用 |
-| [services/analysis-api](services/analysis-api) | 供早期静态前端调用的独立 API | 无账号的 Worker 版本；构建生成 Worker |
+| [services/analysis-api](services/analysis-api) | 供公开体验版调用的真实知乎分析 API | Worker 与 D1 持久调用限额；业务密钥仅保存在服务端 |
 
-旧静态前端与 Worker 不包含主应用新加入的账号和 SQLite 档案，不能据此宣称新版账号已部署到 Sites 或 D1。主应用 `dist/` 保存前端源码；主线构建不再生成 Worker。
+公开体验版的本次地图保存在当前页面内存中，刷新后需要重新导入已导出的 JSON。D1 只保存匿名调用配额计数；账号和 SQLite 档案属于独立的 Node 应用。主应用 `dist/` 保存前端源码；主线构建不再生成 Worker。
 
 ## 使用与验证
 

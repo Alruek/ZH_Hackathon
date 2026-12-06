@@ -33,6 +33,12 @@ jobs:
       - run: npm run test:experience
         env:
           CHROME_PATH: /usr/bin/google-chrome
+      - name: Verify the public analysis API
+        working-directory: services/analysis-api
+        run: |
+          npm run check
+          npm test
+          npm run build
       - name: Build and smoke-test the container
         run: |
           APP_DOMAIN=knowledge.example ZHIHU_ACCESS_SECRET=ci-placeholder docker compose config --quiet

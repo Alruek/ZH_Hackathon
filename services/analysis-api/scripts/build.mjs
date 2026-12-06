@@ -3,13 +3,18 @@ import {fileURLToPath} from 'node:url';
 import {dirname, resolve} from 'node:path';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const sourceFiles = ['lib/analysis.mjs', 'lib/http.mjs', 'worker/index.js'];
+const sourceFiles = ['lib/analysis.mjs', 'lib/limits.mjs', 'lib/http.mjs', 'worker/index.js'];
 const sections = [];
 for (const file of sourceFiles) {
   let source = await readFile(resolve(root, file), 'utf8');
+  if (file === 'lib/limits.mjs' || file === 'lib/http.mjs') {
+    source = source.replace(/^import \{AnalysisError\} from '\.\/analysis\.mjs';\r?\n/m, '')
+      .replace(/^import \{hashClientAddress\} from '\.\/limits\.mjs';\r?\n/m, '');
+  }
   if (file === 'worker/index.js') {
     source = source.replace(/^import \{createAnalysisService\} from '\.\.\/lib\/analysis\.mjs';\r?\n/m, '')
-      .replace(/^import \{createApiHandler\} from '\.\.\/lib\/http\.mjs';\r?\n/m, '');
+      .replace(/^import \{createApiHandler\} from '\.\.\/lib\/http\.mjs';\r?\n/m, '')
+      .replace(/^import \{boundedInteger, createQuotaLimiter\} from '\.\.\/lib\/limits\.mjs';\r?\n/m, '');
   }
   if (/^import\s/m.test(source)) throw new Error(`Unexpected import in ${file}; update build explicitly.`);
   sections.push(`// ${file}\n${source}`);

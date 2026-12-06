@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "node --check worker/index.js && node --check lib/analysis.mjs && node --check lib/http.mjs",
+    "check": "node --check worker/index.js && node --check lib/analysis.mjs && node --check lib/limits.mjs && node --check lib/http.mjs",
     "test": "node --test tests/*.test.mjs"
   }
 }

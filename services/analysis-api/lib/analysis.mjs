@@ -235,10 +235,13 @@ function sourceOnlyTopic(query, context, sources, now, reason) {
 }
 
 export function createAnalysisService({getSecret, fetchImpl = globalThis.fetch, now = Date.now,
-  searchTimeoutMs = 15000, modelTimeoutMs = 60000, cacheTtlMs = 600000, maxCacheEntries = 100} = {}) {
+  searchTimeoutMs = 15000, modelTimeoutMs = 60000, cacheTtlMs = 600000, maxCacheEntries = 100,
+  maxConcurrent = 2, maxConsumers = 16} = {}) {
   const cache = new Map(), inFlight = new Map();
   const limit = Math.max(1, Math.min(100, Number(maxCacheEntries) || 100));
   const ttl = Math.max(1, Number(cacheTtlMs) || 600000);
+  const concurrentLimit = Math.max(1, Math.min(8, Number(maxConcurrent) || 2));
+  const consumerLimit = Math.max(1, Math.min(32, Number(maxConsumers) || 16));
   async function secret() {
     let value;
     try { value = await getSecret?.(); }
@@ -301,9 +304,17 @@ export function createAnalysisService({getSecret, fetchImpl = globalThis.fetch, 
     let entry = inFlight.get(cacheKey);
     if (entry?.controller.signal.aborted) { inFlight.delete(cacheKey); entry = null; }
     if (!entry) {
+      if (inFlight.size >= concurrentLimit) throw new AnalysisError('SERVICE_BUSY', '当前正在分析其他问题，请稍后重试。', 503, true);
       entry = {controller: new AbortController(), consumers: new Set(), settled: false, promise: null};
       const active = entry;
-      active.promise = Promise.resolve().then(() => perform(query, context, key, active.controller.signal)).then(topic => {
+      active.promise = Promise.resolve().then(async () => {
+        if (active.controller.signal.aborted) throw cancelled();
+        // This callback is supplied by the HTTP boundary, never by JSON input. Only
+        // a new upstream job reserves durable quota; cache hits and subscribers do not.
+        if (typeof input.reserve === 'function') await input.reserve(active.controller.signal);
+        if (active.controller.signal.aborted) throw cancelled();
+        return perform(query, context, key, active.controller.signal);
+      }).then(topic => {
         if (active.controller.signal.aborted) throw cancelled();
         cache.delete(cacheKey); cache.set(cacheKey, {topic, storedAt: now()});
         while (cache.size > limit) cache.delete(cache.keys().next().value);
@@ -311,6 +322,7 @@ export function createAnalysisService({getSecret, fetchImpl = globalThis.fetch, 
       }).finally(() => { active.settled = true; if (inFlight.get(cacheKey) === active) inFlight.delete(cacheKey); });
       inFlight.set(cacheKey, active);
     }
+    if (entry.consumers.size >= consumerLimit) throw new AnalysisError('SERVICE_BUSY', '当前等待分析的请求较多，请稍后重试。', 503, true);
     const result = await subscribe(entry, signal);
     return {...clone(result), requestId: id, cacheHit: false, cache: {hit: false, ageSeconds: 0}};
   }

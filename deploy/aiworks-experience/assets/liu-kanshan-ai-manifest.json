@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "generatedOn": "2026-12-06",
+  "generationMethod": "built-in image_gen",
+  "officialOriginal": false,
+  "aiAssisted": true,
+  "identity": "Zhihu official IP Liu Kanshan",
+  "ipOwner": "Zhihu",
+  "usage": "Zhihu Hackathon entry within the event's permitted IP usage; no general open-source or commercial sublicense is granted.",
+  "reference": {
+    "file": "liu-kanshan-official.png",
+    "role": "identity and 3D material reference; original preserved unchanged",
+    "officialSource": "https://hackathon-s3.event.zhihu.com/assets/liu-kanshan.png"
+  },
+  "assets": [
+    {
+      "file": "liu-kanshan-reader-ai.png",
+      "width": 1179,
+      "height": 1334,
+      "mode": "RGBA",
+      "alphaRange": [
+        0,
+        255
+      ],
+      "pose": "cross-legged seated reader in an ivory knitted sweater",
+      "prompt": "Use case: stylized-concept\nAsset type: transparent character illustration for the left panel of a knowledge-map viewpoint dossier.\nInput images: Image 1 is an identity and 3D material reference, not an edit target. Preserve the recognizable Zhihu Liu Kanshan mascot identity: white pointed ears, smooth white oversized head, very large rounded black nose, small black oval eyes, short toy-like limbs, and the original facial proportions.\nPrimary request: create ONE new full-body Liu Kanshan character as a quiet reader and researcher. The mascot sits cross-legged, wearing a simple warm ivory-beige knitted sweater, looking gently down at an open book held naturally in both hands. This must be a distinctly seated pose and a different outfit from the reference's standing backpack explorer and from a purple-robed wizard.\nStyle/medium: refined soft-lit 3D collectible figurine matching the reference's tactile, polished, friendly rendering; softly textured knit fabric and clean white character surface.\nComposition/framing: centered isolated character, three-quarter view, complete ears, nose, hands, book, legs and feet visible, generous 10% genuinely transparent padding around every edge. The open book has blank pages and no writing.\nLighting/mood: soft studio light, calm and curious, subtle material shading only.\nScene/backdrop: genuinely transparent background with alpha; no environment or floor, no cast shadow plane.\nConstraints: preserve the same white mascot identity and facial geometry as Image 1, but change outfit and pose as specified; clean silhouette readable at webpage sizes.\nAvoid: orange fox, realistic animal or human, standing pose, backpack, wizard hat or robe, additional characters, letters, numbers, logos, captions, watermark, solid background, checkerboard drawn into the image, pedestal, floor, cropped body parts."
+    },
+    {
+      "file": "liu-kanshan-observer-ai.png",
+      "width": 1197,
+      "height": 1315,
+      "mode": "RGBA",
+      "alphaRange": [
+        0,
+        255
+      ],
+      "pose": "crouching observer in a deep teal short capelet holding a telescope",
+      "prompt": "Use case: stylized-concept\nAsset type: transparent character illustration for the left panel of a knowledge-map viewpoint dossier.\nInput images: Image 1 is an identity and 3D material reference, not an edit target. Preserve the recognizable Zhihu Liu Kanshan mascot identity: white pointed ears, smooth white oversized head, very large rounded black nose, small black oval eyes, short toy-like limbs, and the original facial proportions.\nPrimary request: create ONE new full-body Liu Kanshan character as an observant explorer. The mascot is in a compact crouching pose, leaning forward slightly with curiosity, wearing a short deep teal field coat or short capelet over a simple light shirt. It holds a small brass handheld telescope near one eye, looking outward; keep its distinctive large black nose and white face clearly visible. This must be obviously different from a standing navy backpack explorer, a standing purple wizard, and a seated beige-sweater reader.\nStyle/medium: refined soft-lit 3D collectible figurine matching the reference's tactile, polished, friendly rendering; matte deep teal fabric, restrained brass detail, clean white character surface.\nComposition/framing: centered isolated character, three-quarter view, complete ears, nose, hands, telescope, crouched legs and feet visible, generous 10% genuinely transparent padding around every edge.\nLighting/mood: soft studio light, attentive and inquisitive, subtle material shading only.\nScene/backdrop: genuinely transparent background with alpha; no environment or floor, no cast shadow plane.\nConstraints: preserve the same white mascot identity and facial geometry as Image 1, but change outfit and pose as specified; one clear character and a clean silhouette readable at webpage sizes.\nAvoid: orange fox, realistic animal or human, ordinary standing pose, backpack, purple wizard clothing, book, additional characters, letters, numbers, logos, captions, watermark, solid background, checkerboard drawn into the image, pedestal, floor, cropped body parts."
+    }
+  ]
+}

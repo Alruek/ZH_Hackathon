@@ -1,8 +1,63 @@
 import * as THREE from './vendor/three.module.js';
+import {viewpointThemes} from './viewpoint-theme.js';
 
 const FALLBACK_POSITIONS = [
   {x:.2,y:.24},{x:.79,y:.27},{x:.23,y:.76},{x:.78,y:.74}
 ];
+
+const mascotHeight = container => container.clientWidth < 600 ? 112 : 144;
+
+// The readable labels own their two rows. Place the image in a reserved zone
+// immediately above its label instead of allowing an illustration behind text.
+function mascotTargets(container) {
+  const bounds=container.getBoundingClientRect(),height=mascotHeight(container);
+  return viewpointThemes.map((theme,index)=>{
+    const label=container.parentElement?.querySelector(`.map-node[data-position="${index}"]`);
+    if(label){const box=label.getBoundingClientRect();return{x:box.left+box.width/2-bounds.left,y:box.top-bounds.top-height/2-8,height:height*.82};}
+    const point=FALLBACK_POSITIONS[index];return{x:point.x*bounds.width,y:point.y*bounds.height,height:height*.82};
+  });
+}
+
+function alphaMask(image) {
+  const size=128,canvas=document.createElement('canvas');canvas.width=size;canvas.height=size;
+  const context=canvas.getContext('2d',{willReadFrequently:true});
+  if(!context)return null;
+  context.drawImage(image,0,0,size,size);
+  const pixels=context.getImageData(0,0,size,size).data,alpha=new Uint8Array(size*size);
+  for(let i=0;i<alpha.length;i++)alpha[i]=pixels[i*4+3];
+  return {alpha,size};
+}
+
+function opaqueAt(mask,u,v) {
+  if(!mask)return true;
+  const x=Math.max(0,Math.min(mask.size-1,Math.floor(u*mask.size))),y=Math.max(0,Math.min(mask.size-1,Math.floor((1-v)*mask.size)));
+  return mask.alpha[y*mask.size+x]>=48;
+}
+
+// Real images also survive disabled WebGL, context loss or GPU texture errors.
+// This layer is dormant during normal rendering; it never duplicates the sprites.
+function createMascotFallback(container,onSelect) {
+  const layer=document.createElement('div');layer.className='mascot-scene-fallback';layer.hidden=true;
+  Object.assign(layer.style,{position:'absolute',inset:'0',pointerEvents:'none'});
+  const buttons=viewpointThemes.map((theme,index)=>{
+    const button=document.createElement('button'),image=document.createElement('img');
+    button.type='button';button.setAttribute('aria-label',`打开第${index+1}个观点`);button.dataset.viewpoint=String(index);
+    Object.assign(button.style,{position:'absolute',padding:'0',border:'0',borderRadius:'12px',background:'transparent',pointerEvents:'auto',transform:'translate(-50%,-50%)',cursor:'pointer',touchAction:'pan-y'});
+    image.src=theme.mascotSrc;image.alt='';image.setAttribute('aria-hidden','true');image.draggable=false;
+    Object.assign(image.style,{display:'block',width:'100%',height:'100%',objectFit:'contain',filter:'drop-shadow(0 8px 8px #15201920)'});
+    const item={button,image,mask:null,aspect:1};
+    image.onload=()=>{item.aspect=image.naturalWidth/image.naturalHeight;try{item.mask=alphaMask(image);}catch{};layout();};
+    button.onclick=event=>{const box=button.getBoundingClientRect();if(event.detail&& !opaqueAt(item.mask,(event.clientX-box.left)/box.width,1-(event.clientY-box.top)/box.height))return;onSelect?.(index);};
+    button.append(image);layer.append(button);return item;
+  });
+  container.append(layer);
+  function layout(){mascotTargets(container).forEach((point,index)=>{const item=buttons[index];Object.assign(item.button.style,{left:point.x+'px',top:point.y+'px',height:point.height+'px',width:point.height*item.aspect+'px'});});}
+  const observer=new ResizeObserver(layout);observer.observe(container);
+  return {show(value){layer.hidden=!value;if(value)requestAnimationFrame(layout);},layout,
+    select(index){buttons.forEach((item,i)=>{item.button.setAttribute('aria-pressed',String(i===index));});},
+    setFilter(indices){const included=Array.isArray(indices)?new Set(indices):null;buttons.forEach((item,i)=>item.button.style.opacity=included&&!included.has(i)?'.3':'1');},
+    dispose(){observer.disconnect();for(const item of buttons){item.image.onload=null;item.button.onclick=null;}layer.remove();}};
+}
 
 /** A tactile, self-contained scene. Data and all readable UI stay in the DOM. */
 export function createScene(container, {onSelect, onReady} = {}) {
@@ -10,18 +65,28 @@ export function createScene(container, {onSelect, onReady} = {}) {
   const compact = matchMedia('(max-width: 760px)').matches;
   const materials = new Set();
   const geometries = new Set();
+  const textures = new Set();
+  const arena=container.parentElement,previousMascotScene=arena?.dataset.mascotScene;
+  if(arena)arena.dataset.mascotScene='true';
+  const legacyFallback=container.querySelector('.fallback-object'),legacyDisplay=legacyFallback?.style.display;
+  if(legacyFallback)legacyFallback.style.display='none';
+  const restoreMarkup=()=>{if(arena){if(previousMascotScene===undefined)delete arena.dataset.mascotScene;else arena.dataset.mascotScene=previousMascotScene;}if(legacyFallback)legacyFallback.style.display=legacyDisplay;delete container.dataset.sceneMode;};
+  let spriteSelect;
+  const fallback=createMascotFallback(container,index=>{if(spriteSelect)spriteSelect(index);else fallback.select(index);onSelect?.(index);});
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({alpha:true,antialias:!compact,powerPreference:'low-power'});
   } catch (error) {
     console.warn('知见地图：WebGL 场景不可用，已保留可访问的观点界面。',error);
     container.classList.add('is-fallback');
+    container.dataset.sceneMode='fallback';fallback.show(true);
     onReady?.({fallback:true});
-    return {select(){},setFilter(){},setTopic(){},reset(){},impulse(){},pause(){},dispose(){},getPositions:()=>FALLBACK_POSITIONS.map(p=>({...p}))};
+    return {select:index=>fallback.select(index),setFilter:indices=>fallback.setFilter(indices),setTopic:()=>requestAnimationFrame(fallback.layout),reset:()=>fallback.layout(),impulse(){},pause(){},dispose(){fallback.dispose();container.classList.remove('is-fallback');restoreMarkup();},getPositions:()=>{fallback.layout();return FALLBACK_POSITIONS.map(p=>({...p}));}};
   }
 
   const canvas=renderer.domElement;
   canvas.className='gravity-canvas';
+  container.dataset.sceneMode='webgl';canvas.dataset.mascotsLoaded='0';
   canvas.setAttribute('aria-hidden','true');
   Object.assign(canvas.style,{position:'absolute',inset:'0',width:'100%',height:'100%',display:'block',touchAction:'pan-y'});
   container.prepend(canvas);
@@ -72,41 +137,32 @@ export function createScene(container, {onSelect, onReady} = {}) {
   const coreBand=mesh(new THREE.TorusGeometry(1.5,.012,6,96),dark,core);
   coreBand.rotation.set(.7,.3,-.4);
 
-  // Four distinctive, graspable objects stand for four independent viewpoints.
+  // Each viewpoint is a real, transparent character. Sprite billboards keep
+  // faces legible while the instrument rotates and the spring anchors move.
   const homes=[new THREE.Vector3(-2.35,1.55,.55),new THREE.Vector3(2.3,1.22,.45),new THREE.Vector3(-2.18,-1.48,.6),new THREE.Vector3(2.16,-1.48,.38)];
+  const textureLoader=new THREE.TextureLoader();
+  let disposed=false,textureFailure=false,loadedCount=0;
   const satellites=homes.map((home,index)=>{
     const group=new THREE.Group();group.position.copy(home);group.userData.index=index;rig.add(group);
-    const state={group,home:home.clone(),target:home.clone(),velocity:new THREE.Vector3(),angle:index*.5,scale:1,filtered:false};
-    if(index===0){
-      for(let j=0;j<3;j++){
-        const card=mesh(new THREE.BoxGeometry(.62,.78,.045),paper,group);
-        card.position.set(j*.045,j*.035,j*.075);card.rotation.z=-.13+j*.075;
-      }
-      for(let j=0;j<3;j++){
-        const rule=mesh(new THREE.BoxGeometry(j===2?.24:.39,.012,.008),olive,group);rule.position.set(.085,-.03+j*.13,.195);
-      }
-      group.rotation.set(.1,-.4,-.22);
-    }else if(index===1){
-      mesh(new THREE.SphereGeometry(.41,compact?24:40,compact?16:28),coral,group);
-      const ring=mesh(new THREE.TorusGeometry(.51,.027,8,48),paper,group);ring.rotation.set(.8,.2,-.4);
-    }else if(index===2){
-      mesh(new THREE.OctahedronGeometry(.48,0),dark,group);
-      const ring=mesh(new THREE.TorusGeometry(.5,.026,8,48),lime,group);ring.rotation.set(.4,.6,.3);
-      group.rotation.set(.25,.35,.25);
-    }else{
-      const loop=mesh(new THREE.TorusGeometry(.32,.11,compact?12:20,compact?32:56),paper,group);
-      loop.rotation.set(.4,-.4,-.3);
-      const bar=mesh(new THREE.CylinderGeometry(.055,.055,.83,12),coral,group);bar.rotation.z=.55;
-    }
-    group.traverse(o=>{o.userData.index=index;});
+    const spriteMaterial=new THREE.SpriteMaterial({transparent:true,depthWrite:false,depthTest:true,toneMapped:false,alphaTest:.035,opacity:0});materials.add(spriteMaterial);
+    const sprite=new THREE.Sprite(spriteMaterial);sprite.userData.index=index;sprite.renderOrder=4;group.add(sprite);
+    const state={group,sprite,material:spriteMaterial,labelHome:home.clone(),home:home.clone(),target:home.clone(),velocity:new THREE.Vector3(),scale:1,filtered:false,mask:null,aspect:1,loaded:false};
+    const texture=textureLoader.load(viewpointThemes[index].mascotSrc,loaded=>{
+      if(disposed){loaded.dispose();return;}
+      loaded.colorSpace=THREE.SRGBColorSpace;state.aspect=loaded.image.naturalWidth/loaded.image.naturalHeight;
+      try{state.mask=alphaMask(loaded.image);}catch{}
+      state.loaded=true;state.material.opacity=state.filtered?.3:1;
+      loadedCount++;canvas.dataset.mascotsLoaded=String(loadedCount);wake();
+    },undefined,()=>{if(disposed)return;textureFailure=true;container.dataset.sceneMode='fallback';fallback.show(true);wake();});
+    texture.colorSpace=THREE.SRGBColorSpace;state.material.map=texture;textures.add(texture);
     return state;
   });
   // Hairline orbits describe relationships, so a thick jagged shadow would
   // overstate them. Only solid bodies cast contact shadows onto the instrument.
   rig.traverse(o=>{if(o.isMesh&&o.geometry.type==='TorusGeometry')o.castShadow=false;});
 
-  const tetherMaterial=new THREE.LineBasicMaterial({color:0x718265,transparent:true,opacity:.42});materials.add(tetherMaterial);
-  const tethers=satellites.map(()=>{
+  const tethers=satellites.map((satellite,index)=>{
+    const tetherMaterial=new THREE.LineBasicMaterial({color:viewpointThemes[index].color,transparent:true,opacity:.5});materials.add(tetherMaterial);
     const g=geometry(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]));
     const line=new THREE.Line(g,tetherMaterial);rig.add(line);return line;
   });
@@ -114,10 +170,23 @@ export function createScene(container, {onSelect, onReady} = {}) {
   shadow.rotation.x=-Math.PI/2;shadow.position.set(0,-2.28,0);shadow.castShadow=false;
 
   const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2(),plane=new THREE.Plane(),planeHit=new THREE.Vector3();
-  const tmp=new THREE.Vector3(),world=new THREE.Vector3(),cameraNormal=new THREE.Vector3();
+  const tmp=new THREE.Vector3(),world=new THREE.Vector3(),cameraNormal=new THREE.Vector3(),dragOffset=new THREE.Vector3();
+  const layoutRay=new THREE.Raycaster(),layoutPlane=new THREE.Plane(),layoutPoint=new THREE.Vector3(),layoutNormal=new THREE.Vector3(),planeOrigin=new THREE.Vector3();
   const rotation={x:-.04,y:-.1,vx:0,vy:0};
-  let disposed=false,paused=false,frame=0,then=0,elapsed=0,selected=-1,hovered=-1,gesture=null,filter=null,burst=0;
+  let paused=false,frame=0,then=0,elapsed=0,selected=-1,hovered=-1,gesture=null,filter=null,burst=0;
   let width=1,height=1,lastVisible=!document.hidden,contextLost=false;
+
+  function syncMascotHomes(){
+    camera.getWorldDirection(layoutNormal);planeOrigin.set(0,0,2.3);rig.localToWorld(planeOrigin);
+    layoutPlane.setFromNormalAndCoplanarPoint(layoutNormal,planeOrigin);
+    const pixelsToWorld=2*Math.abs(camera.position.clone().sub(planeOrigin).dot(layoutNormal))*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))/height;
+    const targets=mascotTargets(container);
+    targets.forEach((point,index)=>{
+      const state=satellites[index];layoutRay.setFromCamera(new THREE.Vector2(point.x/width*2-1,1-point.y/height*2),camera);
+      if(layoutRay.ray.intersectPlane(layoutPlane,layoutPoint))state.home.copy(rig.worldToLocal(layoutPoint));
+      state.sprite.scale.set(point.height*pixelsToWorld*state.aspect,point.height*pixelsToWorld,1);
+    });
+  }
 
   function resize(){
     if(disposed)return;
@@ -126,15 +195,15 @@ export function createScene(container, {onSelect, onReady} = {}) {
     // Keep all four objects inside the stage in narrow portrait containers.
     camera.position.z=camera.aspect<1?11.7/camera.aspect:11.7;
     camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(max-width: 760px)').matches?1.4:1.8));renderer.setSize(width,height,false);
-    paint();
+    paint();wake();
   }
   function locate(event){const r=canvas.getBoundingClientRect();pointer.set(((event.clientX-r.left)/r.width)*2-1,-((event.clientY-r.top)/r.height)*2+1);raycaster.setFromCamera(pointer,camera);}
-  function pick(event){locate(event);const hit=raycaster.intersectObjects(satellites.map(s=>s.group),true).find(h=>h.object.userData.index!==undefined);return hit?hit.object.userData.index:-1;}
+  function pick(event){locate(event);const hit=raycaster.intersectObjects(satellites.map(s=>s.sprite),false).find(hit=>{const state=satellites[hit.object.userData.index];return state.loaded&&opaqueAt(state.mask,hit.uv.x,hit.uv.y);});return hit?hit.object.userData.index:-1;}
   function onDown(event){
     if(event.button!==0||disposed||gesture||event.isPrimary===false)return;
     const index=pick(event),now=performance.now();
     gesture={id:event.pointerId,index,startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,time:now,started:now,moved:false};
-    if(index>=0){camera.getWorldDirection(cameraNormal);satellites[index].group.getWorldPosition(world);plane.setFromNormalAndCoplanarPoint(cameraNormal,world);satellites[index].velocity.set(0,0,0);}
+    if(index>=0){camera.getWorldDirection(cameraNormal);satellites[index].group.getWorldPosition(world);plane.setFromNormalAndCoplanarPoint(cameraNormal,world);if(raycaster.ray.intersectPlane(plane,planeHit))dragOffset.copy(world).sub(planeHit);else dragOffset.set(0,0,0);satellites[index].velocity.set(0,0,0);}
     canvas.setPointerCapture(event.pointerId);canvas.style.cursor='grabbing';wake();
   }
   function onMove(event){
@@ -150,7 +219,7 @@ export function createScene(container, {onSelect, onReady} = {}) {
     if(gesture.index>=0){
       const s=satellites[gesture.index];locate(event);
       if(raycaster.ray.intersectPlane(plane,planeHit)){
-        rig.worldToLocal(planeHit);planeHit.x=THREE.MathUtils.clamp(planeHit.x,-3.2,3.2);planeHit.y=THREE.MathUtils.clamp(planeHit.y,-2.2,2.2);
+        planeHit.add(dragOffset);rig.worldToLocal(planeHit);planeHit.x=THREE.MathUtils.clamp(planeHit.x,-5,5);planeHit.y=THREE.MathUtils.clamp(planeHit.y,-4.5,4.5);
         tmp.copy(planeHit).sub(s.group.position).divideScalar(dt);s.velocity.lerp(tmp,.5);s.group.position.copy(planeHit);
       }
     }else{
@@ -193,6 +262,7 @@ export function createScene(container, {onSelect, onReady} = {}) {
     }
     rig.rotation.x=rotation.x+(quiet?0:Math.sin(elapsed*.28)*.025);
     rig.rotation.y=rotation.y+(quiet?0:Math.cos(elapsed*.24)*.025);
+    scene.updateMatrixWorld();syncMascotHomes();
     burst*=Math.exp(-5*dt);
     core.scale.setScalar(1+burst*.026);
     if(!quiet){core.rotation.y=elapsed*.025;orbitTwo.rotation.z=.63+Math.sin(elapsed*.13)*.025;}
@@ -206,7 +276,7 @@ export function createScene(container, {onSelect, onReady} = {}) {
       }
       const desired=(selected===i?1.16:hovered===i?1.09:1)*(s.filtered?.78:1);
       if(quiet)s.scale=desired;else s.scale+=(desired-s.scale)*Math.min(1,dt*12);s.group.scale.setScalar(s.scale);
-      if(!quiet&&!held)s.group.rotation.y+=(Math.sin(elapsed*.45+i)*.07-s.group.rotation.y)*dt*.5;
+      s.material.opacity=s.loaded?(s.filtered?.3:1):0;s.sprite.visible=!textureFailure&&!contextLost;
       const attr=tethers[i].geometry.attributes.position;
       attr.setXYZ(0,s.group.position.x,s.group.position.y,s.group.position.z);
       const end=s.group.position.clone().normalize().multiplyScalar(1.51);attr.setXYZ(1,end.x,end.y+.12,end.z);
@@ -223,22 +293,25 @@ export function createScene(container, {onSelect, onReady} = {}) {
     if((!reduced.matches&&!paused)||settling)frame=requestAnimationFrame(tick);
   }
   function wake(){if(disposed||document.hidden||contextLost)return;if(!frame){then=0;frame=requestAnimationFrame(tick);}}
-  function select(index){selected=Number.isInteger(index)&&index>=0&&index<4?index:-1;wake();}
-  function setFilter(indices){filter=Array.isArray(indices)?new Set(indices):null;satellites.forEach((s,i)=>s.filtered=filter?!filter.has(i):false);wake();}
+  function select(index){selected=Number.isInteger(index)&&index>=0&&index<4?index:-1;fallback.select(selected);wake();}
+  spriteSelect=select;
+  function setFilter(indices){filter=Array.isArray(indices)?new Set(indices):null;satellites.forEach((s,i)=>s.filtered=filter?!filter.has(i):false);fallback.setFilter(indices);wake();}
   function setTopic(id){
     const code=String(id||'').split('').reduce((s,c)=>s+c.charCodeAt(0),0);
     coreBand.rotation.z=-.4+(code%4)*.21;
     orbit.rotation.z=-.52+(code%3)*.17;
-    reset();if(!reduced.matches&&!paused)impulse();
+    reset();requestAnimationFrame(fallback.layout);if(!reduced.matches&&!paused)impulse();
   }
   function reset(){rotation.x=-.04;rotation.y=-.1;rotation.vx=0;rotation.vy=0;satellites.forEach(s=>{s.target.copy(s.home);s.velocity.set(0,0,0);if(reduced.matches)s.group.position.copy(s.home);});wake();}
   function impulse(){if(reduced.matches){paint();return;}burst=1;satellites.forEach((s,i)=>{tmp.copy(s.home).normalize().multiplyScalar(3.1);s.velocity.add(tmp);s.velocity.z+=(i%2?1:-1)*1.2;});rotation.vy=.3;wake();}
   // pause stops idle motion, never the renderer's response to direct actions.
   function pause(value){paused=!!value;cancelAnimationFrame(frame);frame=0;wake();}
-  function getPositions(){if(disposed||contextLost)return FALLBACK_POSITIONS.map(p=>({...p}));scene.updateMatrixWorld();return satellites.map(s=>{s.group.getWorldPosition(world);world.project(camera);return{x:(world.x+1)/2,y:(1-world.y)/2};});}
+  // Labels use stable rig anchors. Their image-zone layout must never feed back
+  // into the positions that label layout itself consumes.
+  function getPositions(){if(textureFailure||contextLost)fallback.layout();if(disposed||contextLost)return FALLBACK_POSITIONS.map(p=>({...p}));scene.updateMatrixWorld();return satellites.map(s=>{world.copy(s.labelHome);rig.localToWorld(world);world.project(camera);return{x:(world.x+1)/2,y:(1-world.y)/2};});}
   function visibility(){const visible=!document.hidden;if(visible&&!lastVisible)wake();lastVisible=visible;}
-  function loseContext(event){event.preventDefault();contextLost=true;cancelAnimationFrame(frame);frame=0;container.classList.add('is-fallback');console.warn('知见地图：WebGL 上下文丢失，已切换到可访问的观点界面。');}
-  function restoreContext(){contextLost=false;container.classList.remove('is-fallback');resize();wake();}
+  function loseContext(event){event.preventDefault();contextLost=true;cancelAnimationFrame(frame);frame=0;container.classList.add('is-fallback');container.dataset.sceneMode='fallback';canvas.style.visibility='hidden';fallback.show(true);console.warn('知见地图：WebGL 上下文丢失，已切换到可访问的观点界面。');}
+  function restoreContext(){contextLost=false;container.classList.remove('is-fallback');container.dataset.sceneMode=textureFailure?'fallback':'webgl';canvas.style.visibility='';fallback.show(textureFailure);resize();wake();}
   function dispose(){
     if(disposed)return;disposed=true;cancelAnimationFrame(frame);observer.disconnect();
     canvas.removeEventListener('pointerdown',onDown);canvas.removeEventListener('pointermove',onMove);canvas.removeEventListener('pointerup',onUp);canvas.removeEventListener('pointercancel',onCancel);
@@ -246,7 +319,7 @@ export function createScene(container, {onSelect, onReady} = {}) {
     canvas.removeEventListener('webglcontextlost',loseContext);canvas.removeEventListener('webglcontextrestored',restoreContext);
     document.removeEventListener('visibilitychange',visibility);reduced.removeEventListener('change',wake);
     if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);gesture=null;
-    geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());key.shadow.map?.dispose();key.shadow.mapPass?.dispose();renderer.dispose();canvas.remove();
+    fallback.dispose();restoreMarkup();textures.forEach(texture=>texture.dispose());geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());key.shadow.map?.dispose();key.shadow.mapPass?.dispose();renderer.dispose();canvas.remove();
   }
   canvas.addEventListener('pointerdown',onDown);canvas.addEventListener('pointermove',onMove);canvas.addEventListener('pointerup',onUp);canvas.addEventListener('pointercancel',onCancel);
   canvas.addEventListener('pointerleave',onLeave);

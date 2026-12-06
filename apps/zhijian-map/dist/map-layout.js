@@ -13,13 +13,14 @@ export function layoutMapLabels(arena, projected = []) {
   const top = (caption ? caption.offsetTop + caption.offsetHeight : 0) + 20;
   const bottom = (footer?.offsetHeight || 44) + 32;
   const rowGap = 28;
+  const mascotSpace = arena.dataset.mascotScene === 'true' ? (width < 600 ? 112 : 144) : 0;
   const firstRow = Math.max(sizes[0].height, sizes[1].height);
   const secondRow = Math.max(sizes[2].height, sizes[3].height);
-  const minimum = Math.ceil(top + firstRow + rowGap + secondRow + bottom);
+  const minimum = Math.ceil(top + mascotSpace + firstRow + rowGap + mascotSpace + secondRow + bottom);
   if (arena.style.minHeight !== minimum + 'px') arena.style.minHeight = minimum + 'px';
   const height = arena.clientHeight;
   const spare = Math.max(0, height - minimum);
-  const firstRowEnd = top + firstRow + spare / 2;
+  const firstRowEnd = top + mascotSpace + firstRow + spare / 2;
   const secondRowStart = firstRowEnd + rowGap;
   const placements = labels.map((label, index) => {
     const size = sizes[index], anchor = anchors[index];
@@ -30,7 +31,7 @@ export function layoutMapLabels(arena, projected = []) {
     const leftColumn = index % 2 === 0;
     const minX = leftColumn ? halfWidth + 8 : width / 2 + halfWidth + 8;
     const maxX = leftColumn ? width / 2 - halfWidth - 8 : width - halfWidth - 8;
-    const minY = index < 2 ? top + halfHeight : secondRowStart + halfHeight;
+    const minY = index < 2 ? top + mascotSpace + halfHeight : secondRowStart + mascotSpace + halfHeight;
     const maxY = index < 2 ? firstRowEnd - halfHeight : height - bottom - halfHeight;
     return {label,
       x:clamp((anchor.x + (px - anchor.x) * .13) * width, minX, Math.max(minX, maxX)),

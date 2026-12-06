@@ -1,0 +1,4 @@
+.ripple-surface{position:relative;isolation:isolate}
+.ripple-background{position:absolute;inset:0;z-index:-1;display:block;width:100%;height:100%;max-width:100%;pointer-events:none;user-select:none;opacity:.76;background:radial-gradient(ellipse at 76% 49%,#a6bfa411,transparent 63%);image-rendering:auto}
+.home-page>.ripple-background{opacity:.52}
+@media(prefers-reduced-motion:reduce){.ripple-background{opacity:.45}}

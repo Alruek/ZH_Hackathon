@@ -28,6 +28,7 @@ npm run dev
 | 目录 | 用途 | 当前部署方式 |
 | --- | --- | --- |
 | [apps/zhijian-map](apps/zhijian-map) | 含账号、物理主页、观点地图和个人档案的主应用 | Node.js 24+ 与持久磁盘；构建准备 Matter.js 前端依赖并检查源码 |
+| [deploy/aiworks-experience](deploy/aiworks-experience) | 免登录交互体验版：水波、物理桌面、三维地图及预生成来源示例 | 纯静态托管；不含实时分析、账号与云端档案 |
 | [deploy/aiworks-frontend](deploy/aiworks-frontend) | 早期独立静态前端 | 无账号的旧部署版本；配置自己的 HTTPS API origin 后使用 |
 | [services/analysis-api](services/analysis-api) | 供早期静态前端调用的独立 API | 无账号的 Worker 版本；构建生成 Worker |
 

@@ -30,6 +30,9 @@ jobs:
       - run: npm run test:browser
         env:
           CHROME_PATH: /usr/bin/google-chrome
+      - run: npm run test:experience
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
       - name: Build and smoke-test the container
         run: |
           APP_DOMAIN=knowledge.example ZHIHU_ACCESS_SECRET=ci-placeholder docker compose config --quiet

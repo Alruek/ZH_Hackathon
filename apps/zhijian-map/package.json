@@ -1,6 +1,6 @@
 {
   "name": "zhijian-map",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,7 +13,9 @@
     "build": "npm run vendor:physics && npm run check",
     "vendor:physics": "node scripts/vendor-physics.mjs",
     "test": "node --test tests/*.test.mjs",
-    "test:browser": "node tests/product-flow-browser.mjs"
+    "test:browser": "node tests/product-flow-browser.mjs",
+    "test:experience": "node tests/experience-browser.mjs",
+    "preview:experience": "node scripts/preview-experience.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

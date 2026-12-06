@@ -34,3 +34,27 @@ textarea{font:inherit;resize:vertical;max-width:100%;min-height:100px;border:1px
 @media(max-width:700px){.arena-caption{right:12px}}
 
 .map-node strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+
+/* Keep labels readable while their full text remains available in the dossier. */
+.node-category{gap:8px}
+.node-category-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-node .node-condition{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.topic-dock #topic-buttons{grid-template-columns:repeat(2,minmax(0,1fr))}
+.dossier-shell>.back-button{position:sticky;top:0;z-index:8;display:flex;width:100%;min-height:52px;background:var(--bg);border-bottom:1px solid var(--rule)}
+.utility-dialog-toolbar{position:sticky;top:0;z-index:8;display:flex;justify-content:flex-end;background:inherit;margin:-24px -24px 12px}
+.utility-dialog .utility-dialog-toolbar>.dialog-close{position:static;flex-shrink:0;background:inherit}
+.detail-title{scroll-margin-top:72px}
+.toast{pointer-events:none}
+@media(max-width:900px){.map-node .node-condition{display:none}}
+@media(max-width:700px){
+  .dossier-grid .dossier-art{min-height:180px;padding:20px}
+  .dossier-grid .dossier-art p{font-size:20px;line-height:1.55;max-width:20ch}
+  .common-ground{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start;padding:28px 0}
+  .common-ground h2{white-space:normal;font-size:24px}
+  .common-ground h2 br{display:none}
+  .common-ground .quiet{margin-left:0;width:100%}
+}
+
+.detail-dialog,.utility-dialog{scroll-padding-top:68px}
+
+.map-node{max-width:calc((100% - 32px)/2)}

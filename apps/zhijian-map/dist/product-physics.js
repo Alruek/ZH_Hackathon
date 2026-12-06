@@ -2,6 +2,7 @@
 export function createKnowledgeDesk(container, {onChoose, statusElement, pauseElement, snapshotKey = '__knowledgePhysics', poster = false} = {}) {
   const Matter = window.Matter;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const compactPoster = matchMedia('(max-width: 800px)');
   const papers = poster ? [
     {kind: 'paper', tone: 'white', tag: '从条件出发', title: '前提', question: '怎样找到一条建议成立的前提？'},
     {kind: 'circle', tone: 'red', tag: '', title: '?', question: '同一个问题，为什么有不同的答案？'},
@@ -14,7 +15,7 @@ export function createKnowledgeDesk(container, {onChoose, statusElement, pauseEl
     {kind: 'paper', tone: 'white', tag: '把代价也写下来', title: '一份稳定工作，\n值多少自由？', question: '稳定和成长，工作中应该怎样取舍？'},
     {kind: 'mini', tone: 'yellow', tag: '带着处境', title: '取舍', question: '同一个问题，为什么会有相反的建议？'}
   ];
-  let active = false, paused = reduced.matches, frame = 0, last = 0, disposed = false, drag = null, width = 0, height = 0;
+  let active = false, paused = reduced.matches, frame = 0, last = 0, disposed = false, drag = null, width = 0, height = 0, layoutKey = '', layoutFrame = 0;
   let engine, bodies = [], elements = [], pointerConstraint;
   const status = statusElement || document.querySelector('#physics-status');
   const pauseButton = pauseElement || document.querySelector('#physics-pause');
@@ -121,16 +122,75 @@ export function createKnowledgeDesk(container, {onChoose, statusElement, pauseEl
     last = 0;
     frame = requestAnimationFrame(tick);
   }
+  function posterRegions() {
+    if (!poster) return [];
+    const stage = container.getBoundingClientRect();
+    return ['.poster-copy', '.poster-entry > button', '.poster-bottom'].flatMap(selector => {
+      const element = container.parentElement?.querySelector(selector);
+      if (!element) return [];
+      const rect = element.getBoundingClientRect();
+      if (!rect.width || !rect.height) return [];
+      return [{left: rect.left-stage.left, top: rect.top-stage.top, right: rect.right-stage.left, bottom: rect.bottom-stage.top}];
+    });
+  }
+  function posterPosition(preferred, w, h, angle, regions, placed) {
+    const halfX = (Math.abs(Math.cos(angle))*w + Math.abs(Math.sin(angle))*h)/2;
+    const halfY = (Math.abs(Math.sin(angle))*w + Math.abs(Math.cos(angle))*h)/2;
+    // Leave room for the natural sway as well as the visible text/button gap.
+    const gap = 36, edge = 12;
+    const limits = {left: halfX+edge, right: width-halfX-edge, top: halfY+edge, bottom: height-halfY-edge};
+    const obstacles = [...regions, ...placed];
+    const xs = [preferred.x, limits.left, limits.right];
+    const ys = [preferred.y, limits.top, limits.bottom];
+    for (const rect of obstacles) {
+      xs.push(rect.left-halfX-gap, rect.right+halfX+gap);
+      ys.push(rect.top-halfY-gap, rect.bottom+halfY+gap);
+    }
+    let best, distance = Infinity;
+    for (const x of xs) for (const y of ys) {
+      if (x<limits.left || x>limits.right || y<limits.top || y>limits.bottom) continue;
+      if (obstacles.some(rect => x+halfX+gap>rect.left && x-halfX-gap<rect.right && y+halfY+gap>rect.top && y-halfY-gap<rect.bottom)) continue;
+      const nextDistance=(x-preferred.x)**2+(y-preferred.y)**2;
+      if (nextDistance<distance) { best={x,y}; distance=nextDistance; }
+    }
+    const result=best || {x:Math.max(limits.left,Math.min(limits.right,preferred.x)),y:Math.max(limits.top,Math.min(limits.bottom,preferred.y))};
+    placed.push({left:result.x-halfX,top:result.y-halfY,right:result.x+halfX,bottom:result.y+halfY});
+    return result;
+  }
   function resize() {
+    if (poster) {
+      const section=container.parentElement;
+      const copy=section?.querySelector('.poster-copy');
+      const fox=section?.querySelector('.poster-fox');
+      const entry=section?.querySelector('.poster-entry > button');
+      const footer=section?.querySelector('.poster-bottom');
+      const copyHeight=copy?.getBoundingClientRect().height;
+      const foxHeight=fox?.getBoundingClientRect().height;
+      const entryHeight=entry?.getBoundingClientRect().height;
+      const footerHeight=footer?.getBoundingClientRect().height;
+      if (copyHeight && foxHeight && entryHeight && footerHeight) {
+        const minHeight=compactPoster.matches
+          ? Math.max(720,Math.ceil((copyHeight+foxHeight+entryHeight+48)/.77))
+          : Math.max(600,Math.ceil((copyHeight+entryHeight+footerHeight+84)/.78));
+        section.style.setProperty('--poster-min-height',minHeight+'px');
+        section.style.setProperty('--poster-copy-bottom',(copy.getBoundingClientRect().bottom-container.getBoundingClientRect().top)+'px');
+      }
+    }
     const nextWidth = container.clientWidth, nextHeight = container.clientHeight;
-    if (!nextWidth || !nextHeight || (nextWidth === width && nextHeight === height)) return;
+    if (!nextWidth || !nextHeight) return;
+    const regions = posterRegions();
+    const nextKey = JSON.stringify([nextWidth,nextHeight,poster&&compactPoster.matches,regions]);
+    if (nextKey === layoutKey) return;
+    layoutKey = nextKey;
     width = nextWidth; height = nextHeight;
     if (pointerConstraint) Matter.Composite.remove(engine.world, pointerConstraint);
     pointerConstraint = null; drag = null;
     Matter.Composite.clear(engine.world, false);
     Matter.Engine.clear(engine);
-    const scale = poster ? (width < 540 ? .72 : 1) : width < 430 ? .76 : width < 540 ? .9 : 1;
-    const layout = poster ? (width < 540 ? [[.20,.47,-.12],[.82,.64,.1],[.79,.43,.12]] : [[.60,.27,-.12],[.85,.57,.1],[.63,.77,-.09]]) : [[.22,.26,-.14], [.7,.24,.13], [.51,.52,.1], [.23,.65,-.12], [.75,.72,.12], [.75,.48,-.19]];
+    const mobilePoster = poster && compactPoster.matches;
+    const scale = poster ? (mobilePoster ? (width<420 ? .68 : .82) : 1) : width < 430 ? .76 : width < 540 ? .9 : 1;
+    const layout = poster ? (mobilePoster ? [[.20,.53,-.12],[.83,.56,.1],[.80,.74,.12]] : [[.60,.27,-.12],[.85,.57,.1],[.63,.77,-.09]]) : [[.22,.26,-.14], [.7,.24,.13], [.51,.52,.1], [.23,.65,-.12], [.75,.72,.12], [.75,.48,-.19]];
+    const placed = [];
     bodies = papers.map((paper, index) => {
       const circle = paper.kind === 'circle';
       const w = (poster ? (circle ? 78 : 136) : circle ? 128 : paper.kind === 'mini' ? 100 : 174) * scale;
@@ -138,13 +198,15 @@ export function createKnowledgeDesk(container, {onChoose, statusElement, pauseEl
       elements[index].style.width = `${w}px`;
       elements[index].style.height = `${h}px`;
       const [x, y, angle] = layout[index];
+      const position = poster ? posterPosition({x:width*x,y:height*y},w,h,angle,regions,placed) : {x:width*x,y:height*y};
       const options = {angle, restitution: .38, friction: .42, frictionAir: poster ? .045 : .025, density: .0012, chamfer: circle ? undefined : {radius: 3}, sleepThreshold: 75};
-      const body = circle ? Matter.Bodies.circle(width * x, height * y, w / 2, options) : Matter.Bodies.rectangle(width * x, height * y, w, h, options);
-      body.plugin.posterAnchor = {x: width * x, y: height * y};
+      const body = circle ? Matter.Bodies.circle(position.x, position.y, w / 2, options) : Matter.Bodies.rectangle(position.x, position.y, w, h, options);
+      body.plugin.posterAnchor = position;
       return body;
     });
     const wallOptions = {isStatic: true, restitution: .4, friction: .5};
-    Matter.Composite.add(engine.world, [...bodies,
+    const textBarriers = regions.map(rect => Matter.Bodies.rectangle((rect.left+rect.right)/2,(rect.top+rect.bottom)/2,rect.right-rect.left+48,rect.bottom-rect.top+48,wallOptions));
+    Matter.Composite.add(engine.world, [...bodies,...textBarriers,
       Matter.Bodies.rectangle(width / 2, height + 22, width + 100, 60, wallOptions),
       Matter.Bodies.rectangle(-26, height / 2, 60, height * 2, wallOptions),
       Matter.Bodies.rectangle(width + 26, height / 2, 60, height * 2, wallOptions),
@@ -173,8 +235,19 @@ export function createKnowledgeDesk(container, {onChoose, statusElement, pauseEl
     });
     wake();
   }
-  const observer = new ResizeObserver(resize);
+  function scheduleResize() {
+    if (!layoutFrame) layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;resize();});
+  }
+  const observer = new ResizeObserver(scheduleResize);
   observer.observe(container);
+  if (poster) {
+    for (const selector of ['.poster-copy','.poster-entry > button','.poster-bottom']) {
+      const element=container.parentElement?.querySelector(selector);
+      if (element) observer.observe(element);
+    }
+    compactPoster.addEventListener('change',scheduleResize);
+    document.fonts?.ready.then(scheduleResize);
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { cancelAnimationFrame(frame); frame = 0; }
     else wake();
